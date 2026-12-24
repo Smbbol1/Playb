@@ -5,12 +5,15 @@ import android.media.audiofx.Equalizer
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.example.app.data.LiveAuditLog
 
 class MusicService : MediaSessionService() {
 
@@ -34,6 +37,10 @@ class MusicService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        val renderersFactory = DefaultRenderersFactory(this)
+            .setEnableDecoderFallback(true)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15000, 45000, 1500, 3000)
             .setPrioritizeTimeOverSizeThresholds(true)
@@ -44,7 +51,7 @@ class MusicService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        val player = ExoPlayer.Builder(this)
+        val player = ExoPlayer.Builder(this, renderersFactory)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttrs, true)
             .setHandleAudioBecomingNoisy(true)
@@ -55,6 +62,10 @@ class MusicService : MediaSessionService() {
         playerInstance = player
 
         player.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                LiveAuditLog.log("PLAYER_ERR", "Codigo ${error.errorCodeName}: ${error.message}", error)
+            }
+
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 if (audioSessionId != C.AUDIO_SESSION_ID_UNSET && audioSessionId > 0) {
                     runCatching {

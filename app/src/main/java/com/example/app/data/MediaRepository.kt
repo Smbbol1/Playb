@@ -47,8 +47,9 @@ class MediaRepository(private val context: Context) {
             MediaStore.Audio.Media.DURATION
         )
         runCatching {
+            val sel = "${MediaStore.Audio.Media.DURATION} > 4000"
             context.contentResolver.query(
-                uri, proj, "${MediaStore.Audio.Media.IS_MUSIC} != 0", null,
+                uri, proj, sel, null,
                 "${MediaStore.Audio.Media.TITLE} ASC"
             )?.use { c ->
                 val idCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
