@@ -116,18 +116,6 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
         }, MoreExecutors.directExecutor())
     }
 
-    LaunchedEffect(activeQueue, currentTrack) {
-        MusicService.onNextTrack = {
-            val idx = activeQueue.indexOfFirst { it.id == currentTrack?.id }
-            if (idx >= 0 && idx + 1 < activeQueue.size) playTrack(activeQueue[idx + 1])
-            else if (activeQueue.isNotEmpty() && controller?.repeatMode == Player.REPEAT_MODE_ALL) playTrack(activeQueue[0])
-        }
-        MusicService.onPrevTrack = {
-            val idx = activeQueue.indexOfFirst { it.id == currentTrack?.id }
-            if (idx > 0) playTrack(activeQueue[idx - 1])
-            else controller?.seekTo(0L)
-        }
-    }
     LaunchedEffect(sleepMinutesLeft) {
         if (sleepMinutesLeft > 0) {
             delay(60_000L)
@@ -180,6 +168,18 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
         }
     }
 
+    LaunchedEffect(activeQueue, currentTrack) {
+        MusicService.onNextTrack = {
+            val idx = activeQueue.indexOfFirst { it.id == currentTrack?.id }
+            if (idx >= 0 && idx + 1 < activeQueue.size) playTrack(activeQueue[idx + 1])
+            else if (activeQueue.isNotEmpty() && controller?.repeatMode == Player.REPEAT_MODE_ALL) playTrack(activeQueue[0])
+        }
+        MusicService.onPrevTrack = {
+            val idx = activeQueue.indexOfFirst { it.id == currentTrack?.id }
+            if (idx > 0) playTrack(activeQueue[idx - 1])
+            else controller?.seekTo(0L)
+        }
+    }
     LaunchedEffect(externalUri, controller) {
         if (externalUri != null && controller != null) {
             val name = externalUri.lastPathSegment?.substringAfterLast(47.toChar()) ?: "Audio Externo"
