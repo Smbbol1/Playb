@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/crash_bg" android:padding="20dp">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/crash_title" android:textColor="@color/crash_accent" android:textSize="22sp" android:textStyle="bold" />
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:layout_marginBottom="12dp" android:text="@string/crash_subtitle" android:textColor="@color/white_soft" android:textSize="14sp" />
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:background="@color/crash_card" android:padding="12dp">
+        <TextView android:id="@+id/tvCrashLog" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/white_pure" android:textSize="12sp" android:typeface="monospace" />
+    </ScrollView>
+    <com.google.android.material.button.MaterialButton android:id="@+id/btnCopyCrash" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="12dp" android:text="@string/btn_copy_error" android:backgroundTint="@color/green_primary" android:textColor="@color/white_pure" />
+    <com.google.android.material.button.MaterialButton android:id="@+id/btnRestartApp" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="8dp" android:text="@string/btn_restart_app" android:backgroundTint="@color/crash_card" android:textColor="@color/white_pure" />
+</LinearLayout>

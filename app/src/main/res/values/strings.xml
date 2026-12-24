@@ -1,0 +1,12 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Lintecam</string>
+    <string name="greeting_text">hola</string>
+    <string name="status_glow_active">GLOW VERDE ACTIVO</string>
+    <string name="btn_toggle_glow">Alternar Intensidad Glow</string>
+    <string name="crash_title">Reporte de Error Detectado</string>
+    <string name="crash_subtitle">Lintecam capturo una excepcion inesperada.</string>
+    <string name="btn_copy_error">Copiar Reporte al Portapapeles</string>
+    <string name="btn_restart_app">Reiniciar Aplicacion</string>
+    <string name="msg_copied">Reporte copiado al portapapeles</string>
+</resources>

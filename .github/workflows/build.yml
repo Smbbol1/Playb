@@ -1,0 +1,76 @@
+name: Build Android APK (Capacitor)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Instalar dependencias web y Capacitor
+        run: |
+          npm install
+          npm install @capacitor/core @capacitor/cli @capacitor/android
+
+      - name: Activar modo SPA en vite.config.ts y compilar
+        run: |
+          cat << 'EOF' > vite.config.ts
+          import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+
+          export default defineConfig({
+            base: './',
+            tanstackStart: {
+              spa: {
+                enabled: true,
+              },
+            },
+          });
+          EOF
+          npm run build
+          cp .output/public/_shell.html .output/public/index.html
+
+      - name: Inicializar Android con Capacitor y compilar APK
+        run: |
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.smbbol1.main1",
+            "appName": "main1",
+            "webDir": ".output/public",
+            "server": {
+              "androidScheme": "https"
+            }
+          }
+          EOF
+          npx cap add android || true
+          npx cap sync android
+          cat << 'EOF' >> android/app/build.gradle
+          configurations.all {
+              exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk7'
+              exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk8'
+          }
+          EOF
+          cd android
+          chmod +x ./gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: main1-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

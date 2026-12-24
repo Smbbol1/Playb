@@ -1,0 +1,13 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <color name="green_primary">#00C853</color>
+    <color name="green_glow">#00E676</color>
+    <color name="green_deep">#064E3B</color>
+    <color name="green_surface">#0B6E4F</color>
+    <color name="green_badge_bg">#1AFFFFFF</color>
+    <color name="white_pure">#FFFFFF</color>
+    <color name="white_soft">#E6FFFFFF</color>
+    <color name="crash_bg">#0F172A</color>
+    <color name="crash_card">#1E293B</color>
+    <color name="crash_accent">#F43F5E</color>
+</resources>
