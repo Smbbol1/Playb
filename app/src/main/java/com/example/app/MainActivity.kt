@@ -131,45 +131,13 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
     fun playTrack(track: TrackItem, queue: List<TrackItem>? = null, isRetry: Boolean = false) {
         if (queue != null) activeQueue = queue
         if (!isRetry) retriedTrackId = null
-        if (!track.isYoutube) {
-            runCatching {
-                val u = android.net.Uri.parse(track.uriOrUrl)
-                ctx.contentResolver.openAssetFileDescriptor(u, "r")?.use { afd ->
-                    if (afd.length == 0L) LiveAuditLog.log("LOCAL_FILE", "Archivo vacio (0 bytes)", null, mapOf("Titulo" to track.title, "URI" to track.uriOrUrl))
-                } ?: LiveAuditLog.log("LOCAL_FILE", "No se pudo abrir descriptor de archivo", null, mapOf("Titulo" to track.title, "URI" to track.uriOrUrl))
-            }.onFailure { LiveAuditLog.log("LOCAL_FILE", "Error accediendo archivo local", it, mapOf("Titulo" to track.title, "URI" to track.uriOrUrl)) }
-        }
-        if (track.isYoutube && wifiOnly && !track.isCached && !repo.isWifiConnected()) {
-            Toast.makeText(ctx, "Modo Solo Wi-Fi activo: reproduciendo pista local", Toast.LENGTH_SHORT).show()
-            localTracks.firstOrNull()?.let { playTrack(it) }
-            return
-        }
-        scope.launch {
-            isLoading = true
-            val (streamUrl, _) = repo.resolvePlayableStream(track, audioOnly)
-            isLoading = false
-            if (streamUrl.isBlank()) {
-                Toast.makeText(ctx, "No se pudo cargar el flujo", Toast.LENGTH_SHORT).show()
-                return@launch
-            }
-            MusicService.setAudioOnlyMode(audioOnly)
-            val meta = MediaMetadata.Builder()
-                .setTitle(track.title)
-                .setArtist(track.artist)
-                .build()
-            val item = MediaItem.Builder()
-                .setUri(streamUrl)
-                .setMediaMetadata(meta)
-                .build()
-            controller?.apply {
-                setMediaItem(item)
-                prepare()
-                play()
-            }
-            currentTrack = track
-        }
+        currentTrack = track
+        MusicService.playFromService(track, activeQueue, audioOnly)
     }
-
+    LaunchedEffect(Unit) {
+        MusicService.onTrackChanged = { t -> currentTrack = t }
+        MusicService.onLoadingChanged = { loading -> isLoadingStream = loading }
+    }
     LaunchedEffect(activeQueue, currentTrack) {
         MusicService.onNextTrack = {
             val idx = activeQueue.indexOfFirst { it.id == currentTrack?.id }

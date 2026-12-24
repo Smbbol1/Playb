@@ -17,7 +17,18 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import android.net.Uri
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import com.example.app.data.LiveAuditLog
+import com.example.app.data.MediaRepository
+import com.example.app.data.TrackItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class MusicService : MediaSessionService() {
 
@@ -31,6 +42,19 @@ class MusicService : MediaSessionService() {
         var onNextTrack: (() -> Unit)? = null
         var onPrevTrack: (() -> Unit)? = null
         var onPlaybackFailed: ((PlaybackException) -> Unit)? = null
+        var serviceQueue: List<TrackItem> = emptyList()
+        var currentServiceTrack: TrackItem? = null
+        var serviceAudioOnly: Boolean = false
+        var onTrackChanged: ((TrackItem) -> Unit)? = null
+        var onLoadingChanged: ((Boolean) -> Unit)? = null
+        private var serviceInstance: MusicService? = null
+        fun playFromService(track: TrackItem, queue: List<TrackItem>? = null, audioOnly: Boolean = serviceAudioOnly) {
+            if (queue != null) serviceQueue = queue
+            serviceAudioOnly = audioOnly
+            currentServiceTrack = track
+            onTrackChanged?.invoke(track)
+            serviceInstance?.launchTrack(track, audioOnly)
+        }
 
         fun setAudioOnlyMode(audioOnly: Boolean) {
             playerInstance?.let { p ->
@@ -42,8 +66,30 @@ class MusicService : MediaSessionService() {
     }
 
     @OptIn(UnstableApi::class)
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var loadJob: Job? = null
+    private val repo by lazy { MediaRepository(applicationContext) }
+    private fun launchTrack(track: TrackItem, audioOnly: Boolean) {
+        loadJob?.cancel()
+        loadJob = serviceScope.launch {
+            onLoadingChanged?.invoke(true)
+            val resolved = if (track.isYoutube) repo.getPlayableTrack(track, audioOnly) else track
+            onLoadingChanged?.invoke(false)
+            if (resolved == null) { onNextTrack?.invoke(); return@launch }
+            currentServiceTrack = resolved
+            onTrackChanged?.invoke(resolved)
+            val p = playerInstance ?: return@launch
+            val meta = MediaMetadata.Builder().setTitle(resolved.title).setArtist(resolved.artist).setArtworkUri(resolved.artworkUri?.let { Uri.parse(it) }).build()
+            val item = MediaItem.Builder().setMediaId(resolved.id).setUri(resolved.uri).setMediaMetadata(meta).build()
+            setAudioOnlyMode(audioOnly)
+            p.setMediaItem(item)
+            p.prepare()
+            p.play()
+        }
+    }
     override fun onCreate() {
         super.onCreate()
+        serviceInstance = this
         val renderersFactory = DefaultRenderersFactory(this)
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
@@ -64,7 +110,7 @@ class MusicService : MediaSessionService() {
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttrs, true)
             .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
         player.skipSilenceEnabled = true
@@ -84,6 +130,13 @@ class MusicService : MediaSessionService() {
                 )
             }
 
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED && player.repeatMode != Player.REPEAT_MODE_ONE) {
+                    val idx = serviceQueue.indexOfFirst { it.id == currentServiceTrack?.id }
+                    if (idx >= 0 && idx + 1 < serviceQueue.size) playFromService(serviceQueue[idx + 1])
+                    else if (serviceQueue.isNotEmpty() && player.repeatMode == Player.REPEAT_MODE_ALL) playFromService(serviceQueue[0])
+                }
+            }
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 if (audioSessionId != C.AUDIO_SESSION_ID_UNSET && audioSessionId > 0) {
                     runCatching {
@@ -123,6 +176,8 @@ class MusicService : MediaSessionService() {
             release()
             mediaSession = null
         }
+        serviceInstance = null
+        serviceScope.cancel()
         super.onDestroy()
     }
 }
