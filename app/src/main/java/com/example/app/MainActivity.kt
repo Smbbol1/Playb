@@ -136,7 +136,6 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
     }
     LaunchedEffect(Unit) {
         MusicService.onTrackChanged = { t -> currentTrack = t }
-        MusicService.onLoadingChanged = { loading -> isLoadingStream = loading }
     }
     LaunchedEffect(activeQueue, currentTrack) {
         MusicService.onNextTrack = {
