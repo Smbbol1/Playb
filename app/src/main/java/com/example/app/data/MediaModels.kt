@@ -40,27 +40,46 @@ data class TrackItem(
 object LiveAuditLog {
     val errors = mutableStateListOf<String>()
 
-    fun log(tag: String, msg: String, throwable: Throwable? = null) {
+    fun log(tag: String, msg: String, throwable: Throwable? = null, extra: Map<String, String> = emptyMap()) {
         val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-        val trace = throwable?.stackTraceToString()?.lines()?.take(4)?.joinToString(" | ") ?: ""
-        val entry = "[$ts][$tag] $msg" + if (trace.isNotEmpty()) "\n  -> $trace" else ""
-        if (errors.size > 30) errors.removeAt(0)
-        errors.add(entry)
+        val sb = StringBuilder("[$ts][$tag] $msg")
+        if (extra.isNotEmpty()) {
+            extra.forEach { (k, v) -> sb.append("\n  * $k: $v") }
+        }
+        var cur = throwable
+        var depth = 0
+        while (cur != null && depth < 4) {
+            val st = cur.stackTrace.firstOrNull { it.className.startsWith("com.example") || it.className.contains("newpipe") || it.className.contains("media3") } ?: cur.stackTrace.firstOrNull()
+            sb.append("\n  -> Causa[$depth]: ${cur.javaClass.simpleName}: ${cur.message} (${st?.fileName}:${st?.lineNumber})")
+            cur = cur.cause
+            depth++
+        }
+        if (errors.size > 50) errors.removeAt(0)
+        errors.add(sb.toString())
     }
 
-    fun buildFullReport(): String {
+    fun buildFullReport(ctx: android.content.Context? = null): String {
         val rt = Runtime.getRuntime()
         val usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024)
+        val maxMb = rt.maxMemory() / (1024 * 1024)
+        val freeDiskMb = ctx?.filesDir?.usableSpace?.div(1024 * 1024) ?: -1L
         val header = buildString {
-            appendLine("=== INFORME AUDITOR PLAYB v1.0 ===")
-            appendLine("Dispositivo: ${Build.MANUFACTURER} ${Build.MODEL}")
+            appendLine("=== INFORME AUDITOR PROFUNDO PLAYB v2.0 ===")
+            appendLine("Dispositivo: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.SUPPORTED_ABIS.joinToString()})")
             appendLine("Android SDK: ${Build.VERSION.SDK_INT} (${Build.VERSION.RELEASE})")
-            appendLine("RAM App Usada: ${usedMb} MB")
+            appendLine("RAM App: ${usedMb}MB / ${maxMb}MB | Disco Libre: ${freeDiskMb}MB")
             appendLine("Total Eventos: ${errors.size}")
-            appendLine("----------------------------------")
+            appendLine("------------------------------------------")
         }
         val body = if (errors.isEmpty()) "Sin errores registrados en esta sesion." else errors.joinToString("\n\n")
-        return header + body
+        val full = header + body
+        if (ctx != null) {
+            runCatching {
+                val f = java.io.File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "PlayB_Auditor_Reporte.txt")
+                f.writeText(full, Charsets.UTF_8)
+            }
+        }
+        return full
     }
 
     fun clear() = errors.clear()

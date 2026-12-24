@@ -52,8 +52,8 @@ fun LiveErrorAuditBanner() {
                     Row {
                         TextButton(onClick = {
                             val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("PlayBError", LiveAuditLog.buildFullReport()))
-                            Toast.makeText(ctx, "Error copiado", Toast.LENGTH_SHORT).show()
+                            cm.setPrimaryClip(ClipData.newPlainText("PlayBError", LiveAuditLog.buildFullReport(ctx)))
+                            Toast.makeText(ctx, "Reporte copiado y guardado", Toast.LENGTH_SHORT).show()
                         }) {
                             Icon(Icons.Rounded.ContentCopy, null, tint = Color.White, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))

@@ -16,16 +16,13 @@ class OkHttpDownloader : Downloader() {
         .build()
 
     override fun execute(request: NpRequest): NpResponse {
-        val builder = Request.Builder()
-            .url(request.url())
-            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-            .header("Accept-Language", "es-ES,es;q=0.9,en;q=0.8")
-            .header("Cookie", "SOCS=CAI")
-
+        val builder = Request.Builder().url(request.url())
+        val hasUa = request.headers().keys.any { it.equals("User-Agent", true) }
+        if (!hasUa) {
+            builder.header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+        }
         request.headers().forEach { (k, vals) ->
-            if (!k.equals("User-Agent", true) && !k.equals("Cookie", true)) {
-                vals.forEach { v -> builder.addHeader(k, v) }
-            }
+            vals.forEach { v -> builder.addHeader(k, v) }
         }
 
         val body = request.dataToSend()?.toRequestBody(null)

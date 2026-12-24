@@ -63,7 +63,15 @@ class MusicService : MediaSessionService() {
 
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                LiveAuditLog.log("PLAYER_ERR", "Codigo ${error.errorCodeName}: ${error.message}", error)
+                val item = player.currentMediaItem
+                val uriStr = item?.localConfiguration?.uri?.toString() ?: "desconocida"
+                val mime = item?.localConfiguration?.mimeType ?: "auto"
+                LiveAuditLog.log(
+                    "PLAYER_ERR",
+                    "Fallo reproduccion (${error.errorCodeName})",
+                    error,
+                    mapOf("Titulo" to (item?.mediaMetadata?.title?.toString() ?: "?"), "URI" to uriStr, "MIME" to mime, "Code" to error.errorCode.toString())
+                )
             }
 
             override fun onAudioSessionIdChanged(audioSessionId: Int) {

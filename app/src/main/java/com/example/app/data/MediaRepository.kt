@@ -71,7 +71,12 @@ class MediaRepository(private val context: Context) {
                     )
                 }
             }
-        }.onFailure { LiveAuditLog.log("SD_SCAN", it.message ?: "Error leyendo SD") }
+        }.onFailure {
+            LiveAuditLog.log("SD_SCAN", "Fallo leyendo MediaStore", it, mapOf("SDK" to android.os.Build.VERSION.SDK_INT.toString()))
+        }
+        if (list.isEmpty()) {
+            LiveAuditLog.log("SD_SCAN", "0 pistas detectadas en almacenamiento", null, mapOf("Tip" to "Verifica permiso READ_MEDIA_AUDIO/STORAGE o formatos soportados"))
+        }
         list
     }
 
@@ -110,13 +115,24 @@ class MediaRepository(private val context: Context) {
         runCatching {
             ensureNewPipe()
             val info = StreamInfo.getInfo(ServiceList.YouTube, track.uriOrUrl)
-            val bestAudio = info.audioStreams.maxByOrNull { it.averageBitrate }?.content ?: ""
+            val bestAudio = info.audioStreams.filter { !it.content.isNullOrBlank() }.maxByOrNull { it.averageBitrate }?.content
+                ?: info.videoStreams.filter { !it.content.isNullOrBlank() }.minByOrNull { it.height }?.content
+                ?: ""
+            if (bestAudio.isBlank()) {
+                val allErrs = info.errors.mapIndexed { idx, e -> "#$idx ${e.javaClass.simpleName}: ${e.message}" }.joinToString(" | ")
+                LiveAuditLog.log(
+                    "YT_STREAM",
+                    "Sin flujos reproducibles para video",
+                    info.errors.firstOrNull(),
+                    mapOf("URL" to track.uriOrUrl, "AudioCount" to info.audioStreams.size.toString(), "VideoCount" to info.videoStreams.size.toString(), "SubErrors" to allErrs.ifBlank { "Ninguno" })
+                )
+            }
             val bestVideo = if (!audioOnly) {
-                info.videoOnlyStreams.filter { it.height <= 480 }.maxByOrNull { it.height }?.content
+                info.videoStreams.filter { !it.content.isNullOrBlank() && it.height <= 480 }.maxByOrNull { it.height }?.content
             } else null
             Pair(bestAudio, bestVideo)
         }.getOrElse {
-            LiveAuditLog.log("YT_STREAM", it.message ?: "Error extrayendo flujo")
+            LiveAuditLog.log("YT_STREAM", it.message ?: "Error extrayendo flujo", it)
             Pair("", null)
         }
     }

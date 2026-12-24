@@ -46,16 +46,23 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val extUri = mutableStateOf<android.net.Uri?>(null)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) extUri.value = intent?.data
         setContent {
-            PlayBTheme { PlayBAppRoot() }
+            PlayBTheme { PlayBAppRoot(extUri.value) { extUri.value = null } }
         }
+    }
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extUri.value = intent.data
     }
 }
 
 @Composable
-fun PlayBAppRoot() {
+fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val repo = remember { MediaRepository(ctx) }
@@ -105,6 +112,14 @@ fun PlayBAppRoot() {
         }, MoreExecutors.directExecutor())
     }
 
+    LaunchedEffect(externalUri, controller) {
+        if (externalUri != null && controller != null) {
+            val name = externalUri.lastPathSegment?.substringAfterLast(chr(47)) ?: "Audio Externo"
+            playTrack(TrackItem("ext_" + externalUri.hashCode(), name, "Archivo Externo", externalUri.toString(), false, 0L))
+            onConsumeUri()
+        }
+    }
+
     LaunchedEffect(sleepMinutesLeft) {
         if (sleepMinutesLeft > 0) {
             delay(60_000L)
@@ -117,6 +132,14 @@ fun PlayBAppRoot() {
     }
 
     fun playTrack(track: TrackItem) {
+        if (!track.isYoutube) {
+            runCatching {
+                val u = android.net.Uri.parse(track.uriOrUrl)
+                ctx.contentResolver.openAssetFileDescriptor(u, "r")?.use { afd ->
+                    if (afd.length == 0L) LiveAuditLog.log("LOCAL_FILE", "Archivo vacio (0 bytes)", null, mapOf("Titulo" to track.title, "URI" to track.uriOrUrl))
+                } ?: LiveAuditLog.log("LOCAL_FILE", "No se pudo abrir descriptor de archivo", null, mapOf("Titulo" to track.title, "URI" to track.uriOrUrl))
+            }.onFailure { LiveAuditLog.log("LOCAL_FILE", "Error accediendo archivo local", it, mapOf("Titulo" to track.title, "URI" to track.uriOrUrl)) }
+        }
         if (track.isYoutube && wifiOnly && !track.isCached && !repo.isWifiConnected()) {
             Toast.makeText(ctx, "Modo Solo Wi-Fi activo: reproduciendo pista local", Toast.LENGTH_SHORT).show()
             localTracks.firstOrNull()?.let { playTrack(it) }
