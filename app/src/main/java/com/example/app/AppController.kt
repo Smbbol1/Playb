@@ -18,7 +18,7 @@ class AppController : Application() {
                 val report = "Thread: ${thread.name}\n\n$sw"
                 val intent = Intent(this, CrashActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                    putExtra("CRASH_REPORT", report)
+                    putExtra("error_log", report)
                 }
                 startActivity(intent)
                 Process.killProcess(Process.myPid())
