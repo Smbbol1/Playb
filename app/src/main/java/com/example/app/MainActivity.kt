@@ -71,6 +71,7 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
     var isPlaying by remember { mutableStateOf(false) }
     var currentTrack by remember { mutableStateOf<TrackItem?>(null) }
     var activeQueue by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
+    var retriedTrackId by remember { mutableStateOf<String?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showFullPlayer by remember { mutableStateOf(false) }
 
@@ -127,8 +128,9 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
         }
     }
 
-    fun playTrack(track: TrackItem, queue: List<TrackItem>? = null) {
+    fun playTrack(track: TrackItem, queue: List<TrackItem>? = null, isRetry: Boolean = false) {
         if (queue != null) activeQueue = queue
+        if (!isRetry) retriedTrackId = null
         if (!track.isYoutube) {
             runCatching {
                 val u = android.net.Uri.parse(track.uriOrUrl)
@@ -178,6 +180,14 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
             val idx = activeQueue.indexOfFirst { it.id == currentTrack?.id }
             if (idx > 0) playTrack(activeQueue[idx - 1])
             else controller?.seekTo(0L)
+        }
+        MusicService.onPlaybackFailed = {
+            val cur = currentTrack
+            if (cur != null && cur.isYoutube && retriedTrackId != cur.id) {
+                retriedTrackId = cur.id
+                audioOnly = true
+                playTrack(cur, isRetry = true)
+            }
         }
     }
     LaunchedEffect(externalUri, controller) {

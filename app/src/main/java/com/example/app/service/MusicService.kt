@@ -11,7 +11,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.example.app.data.LiveAuditLog
@@ -27,6 +30,7 @@ class MusicService : MediaSessionService() {
             private set
         var onNextTrack: (() -> Unit)? = null
         var onPrevTrack: (() -> Unit)? = null
+        var onPlaybackFailed: ((PlaybackException) -> Unit)? = null
 
         fun setAudioOnlyMode(audioOnly: Boolean) {
             playerInstance?.let { p ->
@@ -54,7 +58,9 @@ class MusicService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        val player = ExoPlayer.Builder(this, renderersFactory)
+        val baseHttp = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+        val smartFactory = ResolvingDataSource.Factory(baseHttp) { spec -> val u = spec.uri.toString(); val ua = when { "c=IOS" in u -> "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)"; "c=ANDROID" in u -> "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip"; else -> "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" }; spec.buildUpon().setHttpRequestHeaders(mapOf("User-Agent" to ua, "Referer" to "https://youtube.com")).build() }
+        val player = ExoPlayer.Builder(this, renderersFactory).setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(smartFactory))
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttrs, true)
             .setHandleAudioBecomingNoisy(true)
@@ -69,6 +75,7 @@ class MusicService : MediaSessionService() {
                 val item = player.currentMediaItem
                 val uriStr = item?.localConfiguration?.uri?.toString() ?: "desconocida"
                 val mime = item?.localConfiguration?.mimeType ?: "auto"
+                onPlaybackFailed?.invoke(error)
                 LiveAuditLog.log(
                     "PLAYER_ERR",
                     "Fallo reproduccion (${error.errorCodeName})",

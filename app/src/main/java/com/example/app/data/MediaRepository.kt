@@ -151,7 +151,7 @@ class MediaRepository(private val context: Context) {
             enforceCacheLimit(maxCacheMb)
             val safeId = track.uriOrUrl.hashCode().toString()
             val target = File(cacheDir, "$safeId.m4a")
-            val resp = httpClient.newCall(Request.Builder().url(audioUrl).build()).execute()
+            val resp = httpClient.newCall(Request.Builder().url(audioUrl).header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36").header("Referer", "https://youtube.com").build()).execute()
             resp.body?.byteStream()?.use { input ->
                 target.outputStream().use { output -> input.copyTo(output) }
             }
@@ -163,7 +163,7 @@ class MediaRepository(private val context: Context) {
     }
 
     private fun isUrlPlayable(url: String): Boolean = runCatching {
-        val req = Request.Builder().url(url).header("Range", "bytes=0-1023").build()
+        val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36").header("Referer", "https://youtube.com").header("Range", "bytes=0-1023").build()
         httpClient.newCall(req).execute().use { it.code in 200..206 }
     }.getOrDefault(false)
 
