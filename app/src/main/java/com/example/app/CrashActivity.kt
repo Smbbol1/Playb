@@ -1,38 +1,34 @@
 package com.example.app
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
-import com.google.android.material.button.MaterialButton
 
-class CrashActivity : AppCompatActivity() {
+class CrashActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_crash)
 
-        val report = intent.getStringExtra("CRASH_REPORT") ?: "Sin detalles de error."
-        val tvLog = findViewById<TextView>(R.id.tvCrashLog)
-        val btnCopy = findViewById<MaterialButton>(R.id.btnCopyCrash)
-        val btnRestart = findViewById<MaterialButton>(R.id.btnRestartApp)
+        val logText = intent.getStringExtra("error_log") ?: "Error desconocido"
+        findViewById<TextView>(R.id.tvCrashLog).text = logText
 
-        tvLog.text = report
-
-        btnCopy.setOnClickListener {
-            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("Lintecam Crash Report", report))
+        findViewById<View>(R.id.btnCopyCrash).setOnClickListener {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("CrashLog", logText))
             Toast.makeText(this, getString(R.string.msg_copied), Toast.LENGTH_SHORT).show()
         }
 
-        btnRestart.setOnClickListener {
-            val intent = Intent(this, MainActivity::class.java).apply {
+        findViewById<View>(R.id.btnRestartApp).setOnClickListener {
+            val i = Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             }
-            startActivity(intent)
+            startActivity(i)
             finish()
         }
     }
