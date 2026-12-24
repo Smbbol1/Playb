@@ -25,7 +25,11 @@ class MediaRepository(private val context: Context) {
 
     private fun ensureNewPipe() {
         if (!npInitialized) {
-            NewPipe.init(OkHttpDownloader())
+            NewPipe.init(
+                OkHttpDownloader(),
+                org.schabi.newpipe.extractor.localization.Localization("es", "ES"),
+                org.schabi.newpipe.extractor.localization.ContentCountry("US")
+            )
             npInitialized = true
         }
     }
@@ -112,9 +116,13 @@ class MediaRepository(private val context: Context) {
         if (audioOnly && cachedFile.exists() && cachedFile.length() > 1024) {
             return@withContext Pair(cachedFile.toURI().toString(), null)
         }
-        runCatching {
+        var extRef: org.schabi.newpipe.extractor.stream.StreamExtractor? = null
+        return runCatching {
             ensureNewPipe()
-            val info = StreamInfo.getInfo(ServiceList.YouTube, track.uriOrUrl)
+            val ext = ServiceList.YouTube.getStreamExtractor(track.uriOrUrl)
+            extRef = ext
+            ext.fetchPage()
+            val info = StreamInfo.getInfo(ext)
             val bestAudio = info.audioStreams.filter { !it.content.isNullOrBlank() }.maxByOrNull { it.averageBitrate }?.content
                 ?: info.videoStreams.filter { !it.content.isNullOrBlank() }.minByOrNull { it.height }?.content
                 ?: ""
@@ -132,7 +140,8 @@ class MediaRepository(private val context: Context) {
             } else null
             Pair(bestAudio, bestVideo)
         }.getOrElse {
-            LiveAuditLog.log("YT_STREAM", it.message ?: "Error extrayendo flujo", it)
+            val subErrs = extRef?.errors?.mapIndexed { i, e -> "#$i ${e.javaClass.simpleName}: ${e.message}" }?.joinToString(" | ") ?: "Sin sub-errores"
+            LiveAuditLog.log("YT_STREAM", it.message ?: "Error extrayendo flujo", it, mapOf("URL" to track.uriOrUrl, "SubErrors" to subErrs))
             Pair("", null)
         }
     }
