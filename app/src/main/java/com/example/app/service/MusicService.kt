@@ -17,7 +17,10 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import android.content.Context
 import android.net.Uri
+import android.net.wifi.WifiManager
+import android.os.PowerManager
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import com.example.app.data.LiveAuditLog
@@ -68,12 +71,35 @@ class MusicService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var loadJob: Job? = null
+    private var preloadJob: Job? = null
+    private var preloadedPair: Pair<String, Pair<String, String>>? = null
+    private var cpuWakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
     private val repo by lazy { MediaRepository(applicationContext) }
+    private fun preloadNext() {
+        preloadJob?.cancel()
+        val idx = serviceQueue.indexOfFirst { it.id == currentServiceTrack?.id }
+        val next = when {
+            idx >= 0 && idx + 1 < serviceQueue.size -> serviceQueue[idx + 1]
+            serviceQueue.isNotEmpty() && playerInstance?.repeatMode == Player.REPEAT_MODE_ALL -> serviceQueue[0]
+            else -> null
+        } ?: return
+        if (!next.isYoutube || preloadedPair?.first == next.id) return
+        preloadJob = serviceScope.launch {
+            val res = repo.resolvePlayableStream(next, serviceAudioOnly)
+            if (res != null && res.first.isNotBlank()) preloadedPair = Pair(next.id, res)
+        }
+    }
     private fun launchTrack(track: TrackItem, audioOnly: Boolean) {
         loadJob?.cancel()
         loadJob = serviceScope.launch {
             onLoadingChanged?.invoke(true)
-            val streamPair = if (track.isYoutube) repo.resolvePlayableStream(track, audioOnly) else Pair(track.uriOrUrl, "audio/*")
+            val cached = preloadedPair?.takeIf { it.first == track.id }?.second
+            val streamPair = when {
+                !track.isYoutube -> Pair(track.uriOrUrl, "audio/*")
+                cached != null -> cached
+                else -> repo.resolvePlayableStream(track, audioOnly)
+            }
             onLoadingChanged?.invoke(false)
             if (streamPair == null || streamPair.first.isBlank()) { onNextTrack?.invoke(); return@launch }
             val resolved = track.copy(uriOrUrl = streamPair.first)
@@ -86,11 +112,17 @@ class MusicService : MediaSessionService() {
             p.setMediaItem(item)
             p.prepare()
             p.play()
+            preloadNext()
         }
     }
     override fun onCreate() {
         super.onCreate()
         serviceInstance = this
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        cpuWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PlayB::BgPlaybackLock").apply { setReferenceCounted(false); acquire() }
+        val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        @Suppress("DEPRECATION")
+        wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "PlayB::BgWifiLock").apply { setReferenceCounted(false); acquire() }
         val renderersFactory = DefaultRenderersFactory(this)
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
@@ -178,7 +210,10 @@ class MusicService : MediaSessionService() {
             mediaSession = null
         }
         serviceInstance = null
+        preloadJob?.cancel()
         serviceScope.cancel()
+        runCatching { if (cpuWakeLock?.isHeld == true) cpuWakeLock?.release() }
+        runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
         super.onDestroy()
     }
 }
