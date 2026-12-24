@@ -70,6 +70,7 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     var currentTrack by remember { mutableStateOf<TrackItem?>(null) }
+    var activeQueue by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showFullPlayer by remember { mutableStateOf(false) }
 
@@ -107,11 +108,26 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
                 controller = mc
                 mc.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+                    override fun onPlaybackStateChanged(state: Int) {
+                        if (state == Player.STATE_ENDED && mc.repeatMode != Player.REPEAT_MODE_ONE) MusicService.onNextTrack?.invoke()
+                    }
                 })
             }.onFailure { LiveAuditLog.log("SESSION", it.message ?: "Error MediaController") }
         }, MoreExecutors.directExecutor())
     }
 
+    LaunchedEffect(activeQueue, currentTrack) {
+        MusicService.onNextTrack = {
+            val idx = activeQueue.indexOfFirst { it.id == currentTrack?.id }
+            if (idx >= 0 && idx + 1 < activeQueue.size) playTrack(activeQueue[idx + 1])
+            else if (activeQueue.isNotEmpty() && controller?.repeatMode == Player.REPEAT_MODE_ALL) playTrack(activeQueue[0])
+        }
+        MusicService.onPrevTrack = {
+            val idx = activeQueue.indexOfFirst { it.id == currentTrack?.id }
+            if (idx > 0) playTrack(activeQueue[idx - 1])
+            else controller?.seekTo(0L)
+        }
+    }
     LaunchedEffect(sleepMinutesLeft) {
         if (sleepMinutesLeft > 0) {
             delay(60_000L)
@@ -123,7 +139,8 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
         }
     }
 
-    fun playTrack(track: TrackItem) {
+    fun playTrack(track: TrackItem, queue: List<TrackItem>? = null) {
+        if (queue != null) activeQueue = queue
         if (!track.isYoutube) {
             runCatching {
                 val u = android.net.Uri.parse(track.uriOrUrl)
@@ -276,7 +293,7 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
                             TrackRowItem(
                                 track = t,
                                 isCurrent = currentTrack?.id == t.id,
-                                onPlay = { playTrack(t) },
+                                onPlay = { playTrack(t, localTracks) },
                                 onAddPlaylist = {
                                     hybridPlaylist = hybridPlaylist + t
                                     repo.saveHybridPlaylist(hybridPlaylist)
@@ -314,7 +331,7 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
                             TrackRowItem(
                                 track = t,
                                 isCurrent = currentTrack?.id == t.id,
-                                onPlay = { playTrack(t) },
+                                onPlay = { playTrack(t, ytTracks) },
                                 onAddPlaylist = {
                                     hybridPlaylist = hybridPlaylist + t
                                     repo.saveHybridPlaylist(hybridPlaylist)
@@ -340,7 +357,7 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
                             TrackRowItem(
                                 track = t,
                                 isCurrent = currentTrack?.id == t.id,
-                                onPlay = { playTrack(t) },
+                                onPlay = { playTrack(t, hybridPlaylist) },
                                 onAddPlaylist = {
                                     hybridPlaylist = hybridPlaylist.filterNot { it.id == t.id }
                                     repo.saveHybridPlaylist(hybridPlaylist)

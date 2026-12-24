@@ -5,6 +5,7 @@ import android.media.audiofx.Equalizer
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -24,6 +25,8 @@ class MusicService : MediaSessionService() {
             private set
         var playerInstance: ExoPlayer? = null
             private set
+        var onNextTrack: (() -> Unit)? = null
+        var onPrevTrack: (() -> Unit)? = null
 
         fun setAudioOnlyMode(audioOnly: Boolean) {
             playerInstance?.let { p ->
@@ -84,7 +87,15 @@ class MusicService : MediaSessionService() {
             }
         })
 
-        mediaSession = MediaSession.Builder(this, player).build()
+        val sessionPlayer = object : ForwardingPlayer(player) {
+            override fun getAvailableCommands(): Player.Commands = super.getAvailableCommands().buildUpon().addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM).build()
+            override fun isCommandAvailable(command: Int): Boolean = command in listOf(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM) || super.isCommandAvailable(command)
+            override fun seekToNext() { onNextTrack?.invoke() }
+            override fun seekToNextMediaItem() { onNextTrack?.invoke() }
+            override fun seekToPrevious() { onPrevTrack?.invoke() }
+            override fun seekToPreviousMediaItem() { onPrevTrack?.invoke() }
+        }
+        mediaSession = MediaSession.Builder(this, sessionPlayer).build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
