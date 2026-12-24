@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
@@ -8,8 +9,8 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.custom.lintecam"
-        minSdk = 24
+        applicationId = "com.custom.playb"
+        minSdk = 26
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
@@ -18,10 +19,32 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            val envKs = System.getenv("KEYSTORE_PATH")
+            if (!envKs.isNullOrBlank() && file(envKs).exists() && file(envKs).length() > 0) {
+                storeFile = file(envKs)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            val sc = signingConfigs.getByName("release")
+            if (sc.storeFile != null) signingConfig = sc
         }
+        debug {
+            val sc = signingConfigs.getByName("release")
+            if (sc.storeFile != null) signingConfig = sc
+        }
+    }
+
+    buildFeatures {
+        compose = true
     }
 
     compileOptions {
@@ -32,15 +55,30 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
 }
 
 base {
-    archivesName.set("Lintecam-v1.0")
+    archivesName.set("PlayB-v1.0")
 }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.12.0")
-    implementation("androidx.appcompat:appcompat:1.6.1")
-    implementation("com.google.android.material:material:1.11.0")
-    implementation("androidx.constraintlayout:constraintlayout:2.1.4")
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.activity:activity-compose:1.9.2")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
+    implementation(platform("androidx.compose:compose-bom:2024.09.03"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-session:1.4.1")
+    implementation("androidx.media3:media3-ui:1.4.1")
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.24.2")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }

@@ -1,41 +1,332 @@
 package com.example.app
 
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ComponentName
+import android.content.Context
+import android.os.Build
 import android.os.Bundle
-import android.view.animation.AlphaAnimation
-import android.view.animation.Animation
-import android.widget.RelativeLayout
-import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
-import com.google.android.material.button.MaterialButton
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.example.app.data.LiveAuditLog
+import com.example.app.data.MediaRepository
+import com.example.app.data.TrackItem
+import com.example.app.service.MusicService
+import com.example.app.ui.*
+import com.google.common.util.concurrent.MoreExecutors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-class MainActivity : AppCompatActivity() {
-    private var highGlow = true
-
+class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
-
-        val root = findViewById<RelativeLayout>(R.id.rootGreenContainer)
-        val tvHola = findViewById<TextView>(R.id.tvHolaCenter)
-        val tvBadge = findViewById<TextView>(R.id.tvGlowBadge)
-        val btnToggle = findViewById<MaterialButton>(R.id.btnToggleGlow)
-
-        val pulse = AlphaAnimation(0.88f, 1.0f).apply {
-            duration = 1400
-            repeatMode = Animation.REVERSE
-            repeatCount = Animation.INFINITE
+        setContent {
+            PlayBTheme { PlayBAppRoot() }
         }
-        tvHola.startAnimation(pulse)
+    }
+}
 
-        btnToggle.setOnClickListener {
-            highGlow = !highGlow
-            if (highGlow) {
-                root.setBackgroundResource(R.drawable.bg_green_glow)
-                tvBadge.text = getString(R.string.status_glow_active)
-            } else {
-                root.setBackgroundColor(ContextCompat.getColor(this, R.color.green_primary))
-                tvBadge.text = "VERDE SOLIDO ACTIVO"
+@Composable
+fun PlayBAppRoot() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val repo = remember { MediaRepository(ctx) }
+
+    var controller by remember { mutableStateOf<MediaController?>(null) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var currentTrack by remember { mutableStateOf<TrackItem?>(null) }
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var showFullPlayer by remember { mutableStateOf(false) }
+
+    var localTracks by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
+    var ytTracks by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
+    var hybridPlaylist by remember { mutableStateOf(repo.loadHybridPlaylist()) }
+    var searchQuery by remember { mutableStateOf("") }
+    var isLoading by remember { mutableStateOf(false) }
+
+    var audioOnly by remember { mutableStateOf(true) }
+    var wifiOnly by remember { mutableStateOf(false) }
+    var sleepMinutesLeft by remember { mutableIntStateOf(0) }
+
+    val permLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        scope.launch { localTracks = repo.scanLocalAudio() }
+    }
+
+    LaunchedEffect(Unit) {
+        val perms = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= 33) {
+            perms.add(Manifest.permission.READ_MEDIA_AUDIO)
+            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            perms.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        permLauncher.launch(perms.toTypedArray())
+
+        val token = SessionToken(ctx, ComponentName(ctx, MusicService::class.java))
+        val future = MediaController.Builder(ctx, token).buildAsync()
+        future.addListener({
+            runCatching {
+                val mc = future.get()
+                controller = mc
+                mc.addListener(object : Player.Listener {
+                    override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+                })
+            }.onFailure { LiveAuditLog.log("SESSION", it.message ?: "Error MediaController") }
+        }, MoreExecutors.directExecutor())
+    }
+
+    LaunchedEffect(sleepMinutesLeft) {
+        if (sleepMinutesLeft > 0) {
+            delay(60_000L)
+            sleepMinutesLeft -= 1
+            if (sleepMinutesLeft == 0) {
+                controller?.pause()
+                Toast.makeText(ctx, "Temporizador finalizado", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun playTrack(track: TrackItem) {
+        if (track.isYoutube && wifiOnly && !track.isCached && !repo.isWifiConnected()) {
+            Toast.makeText(ctx, "Modo Solo Wi-Fi activo: reproduciendo pista local", Toast.LENGTH_SHORT).show()
+            localTracks.firstOrNull()?.let { playTrack(it) }
+            return
+        }
+        scope.launch {
+            isLoading = true
+            val (streamUrl, _) = repo.resolvePlayableStream(track, audioOnly)
+            isLoading = false
+            if (streamUrl.isBlank()) {
+                Toast.makeText(ctx, "No se pudo cargar el flujo", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            MusicService.setAudioOnlyMode(audioOnly)
+            val meta = MediaMetadata.Builder()
+                .setTitle(track.title)
+                .setArtist(track.artist)
+                .build()
+            val item = MediaItem.Builder()
+                .setUri(streamUrl)
+                .setMediaMetadata(meta)
+                .build()
+            controller?.apply {
+                setMediaItem(item)
+                prepare()
+                play()
+            }
+            currentTrack = track
+        }
+    }
+
+    if (showFullPlayer) {
+        FullPlayerSheet(
+            track = currentTrack,
+            player = controller,
+            isPlaying = isPlaying,
+            audioOnly = audioOnly,
+            wifiOnly = wifiOnly,
+            sleepMinutesLeft = sleepMinutesLeft,
+            onToggleAudioOnly = {
+                audioOnly = !audioOnly
+                MusicService.setAudioOnlyMode(audioOnly)
+                currentTrack?.let { if (it.isYoutube) playTrack(it) }
+            },
+            onToggleWifiOnly = { wifiOnly = !wifiOnly },
+            onSetSleepTimer = { sleepMinutesLeft = it },
+            onExportPlaylist = {
+                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("PlayB_Backup", repo.exportPlaylistJson()))
+                Toast.makeText(ctx, "Lista JSON copiada al portapapeles", Toast.LENGTH_SHORT).show()
+            },
+            onClose = { showFullPlayer = false }
+        )
+        return
+    }
+
+    Scaffold(
+        containerColor = AmoledBlack,
+        topBar = {
+            Column(modifier = Modifier.background(AmoledBlack)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("PlayB", color = AccentGreen, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isLoading) {
+                            CircularProgressIndicator(color = AccentGreen, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(10.dp))
+                        }
+                        Surface(color = DarkSurface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, DarkBorder)) {
+                            Text(
+                                text = if (audioOnly) "AMOLED - Solo Audio" else "AMOLED - Video",
+                                color = Color.LightGray,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+                LiveErrorAuditBanner()
+            }
+        },
+        bottomBar = {
+            Column(modifier = Modifier.background(AmoledBlack)) {
+                if (currentTrack != null) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .clickable { showFullPlayer = true },
+                        color = DarkSurface,
+                        border = BorderStroke(1.dp, AccentGreen),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.GraphicEq, null, tint = AccentGreen)
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(currentTrack?.title ?: "", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(currentTrack?.artist ?: "", color = Color.Gray, fontSize = 11.sp, maxLines = 1)
+                            }
+                            IconButton(onClick = { if (isPlaying) controller?.pause() else controller?.play() }) {
+                                Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play", tint = AccentGreen)
+                            }
+                            IconButton(onClick = { controller?.seekToNext() }) {
+                                Icon(Icons.Rounded.SkipNext, "Siguiente", tint = Color.White)
+                            }
+                        }
+                    }
+                }
+                NavigationBar(containerColor = AmoledBlack) {
+                    NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Rounded.SdStorage, null) }, label = { Text("Tarjeta SD") })
+                    NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Rounded.OndemandVideo, null) }, label = { Text("YouTube") })
+                    NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Rounded.QueueMusic, null) }, label = { Text("Hibridas (${hybridPlaylist.size})") })
+                }
+            }
+        }
+    ) { pad ->
+        Column(modifier = Modifier.fillMaxSize().padding(pad)) {
+            when (selectedTab) {
+                0 -> {
+                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Canciones Locales (${localTracks.size})", color = Color.LightGray, fontSize = 13.sp)
+                        TextButton(onClick = { scope.launch { localTracks = repo.scanLocalAudio() } }) {
+                            Icon(Icons.Rounded.Refresh, null, tint = AccentGreen, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Escanear", color = AccentGreen, fontSize = 12.sp)
+                        }
+                    }
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        items(localTracks) { t ->
+                            TrackRowItem(
+                                track = t,
+                                isCurrent = currentTrack?.id == t.id,
+                                onPlay = { playTrack(t) },
+                                onAddPlaylist = {
+                                    hybridPlaylist = hybridPlaylist + t
+                                    repo.saveHybridPlaylist(hybridPlaylist)
+                                    Toast.makeText(ctx, "Agregada a lista hibrida", Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                        }
+                    }
+                }
+                1 -> {
+                    Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Buscar musica en YouTube...", color = Color.Gray) },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        FilledIconButton(
+                            onClick = {
+                                scope.launch {
+                                    isLoading = true
+                                    ytTracks = repo.searchYoutube(searchQuery)
+                                    isLoading = false
+                                }
+                            },
+                            colors = IconButtonDefaults.filledIconButtonColors(containerColor = AccentGreen)
+                        ) {
+                            Icon(Icons.Rounded.Search, "Buscar", tint = AmoledBlack)
+                        }
+                    }
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        items(ytTracks) { t ->
+                            TrackRowItem(
+                                track = t,
+                                isCurrent = currentTrack?.id == t.id,
+                                onPlay = { playTrack(t) },
+                                onAddPlaylist = {
+                                    hybridPlaylist = hybridPlaylist + t
+                                    repo.saveHybridPlaylist(hybridPlaylist)
+                                    Toast.makeText(ctx, "Agregada a lista hibrida", Toast.LENGTH_SHORT).show()
+                                },
+                                onCache = {
+                                    scope.launch {
+                                        Toast.makeText(ctx, "Guardando audio en cache...", Toast.LENGTH_SHORT).show()
+                                        val ok = repo.cacheYoutubeAudio(t)
+                                        if (ok) {
+                                            ytTracks = ytTracks.map { if (it.id == t.id) it.copy(isCached = true) else it }
+                                            Toast.makeText(ctx, "Guardado offline", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+                2 -> {
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        items(hybridPlaylist) { t ->
+                            TrackRowItem(
+                                track = t,
+                                isCurrent = currentTrack?.id == t.id,
+                                onPlay = { playTrack(t) },
+                                onAddPlaylist = {
+                                    hybridPlaylist = hybridPlaylist.filterNot { it.id == t.id }
+                                    repo.saveHybridPlaylist(hybridPlaylist)
+                                    Toast.makeText(ctx, "Eliminada de la lista", Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
     }

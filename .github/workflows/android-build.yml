@@ -1,12 +1,13 @@
-name: Build Lintecam Android APK (ARMv8)
+name: Build PlayB Android APK (ARMv8)
 
 on:
+  push:
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -20,15 +21,28 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x ./gradlew
+      - name: Decode Keystore
+        env:
+          B64: ${{ secrets.APP_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$B64" ]; then
+            printf "%s" "$B64" | tr -d '\n\r' | base64 -d > "$RUNNER_TEMP/release.keystore"
+            test -s "$RUNNER_TEMP/release.keystore"
+          fi
 
-      - name: Build Debug APK (ARMv8)
-        run: ./gradlew assembleDebug
+      - name: Build Signed Release APK
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
+          KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.APP_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.APP_KEY_PASSWORD }}
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleRelease
 
-      - name: Upload Lintecam APK Artifact
+      - name: Upload PlayB APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Lintecam-v1.0-arm64-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: PlayB-v1.0-arm64
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error

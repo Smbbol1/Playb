@@ -1,0 +1,91 @@
+package com.example.app.service
+
+import android.content.Intent
+import android.media.audiofx.Equalizer
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+
+class MusicService : MediaSessionService() {
+
+    private var mediaSession: MediaSession? = null
+
+    companion object {
+        var equalizer: Equalizer? = null
+            private set
+        var playerInstance: ExoPlayer? = null
+            private set
+
+        fun setAudioOnlyMode(audioOnly: Boolean) {
+            playerInstance?.let { p ->
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, audioOnly)
+                    .build()
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    override fun onCreate() {
+        super.onCreate()
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15000, 45000, 1500, 3000)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+
+        val audioAttrs = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+
+        val player = ExoPlayer.Builder(this)
+            .setLoadControl(loadControl)
+            .setAudioAttributes(audioAttrs, true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+
+        player.skipSilenceEnabled = true
+        playerInstance = player
+
+        player.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                if (audioSessionId != C.AUDIO_SESSION_ID_UNSET && audioSessionId > 0) {
+                    runCatching {
+                        equalizer?.release()
+                        equalizer = Equalizer(0, audioSessionId).apply { enabled = true }
+                    }
+                }
+            }
+        })
+
+        mediaSession = MediaSession.Builder(this, player).build()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val player = mediaSession?.player
+        if (player != null && (!player.playWhenReady || player.mediaItemCount == 0)) {
+            stopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        runCatching { equalizer?.release() }
+        equalizer = null
+        playerInstance = null
+        mediaSession?.run {
+            player.release()
+            release()
+            mediaSession = null
+        }
+        super.onDestroy()
+    }
+}
