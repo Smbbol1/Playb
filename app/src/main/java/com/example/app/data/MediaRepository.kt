@@ -137,7 +137,7 @@ class MediaRepository(private val context: Context) {
             } else null
             Pair(bestAudio, bestVideo)
         }.getOrElse {
-            val subErrs = extRef?.errors?.mapIndexed { i: Int, e: Throwable -> "#$i ${e.javaClass.simpleName}: ${e.message}" }?.joinToString(" | ") ?: "Sin sub-errores"
+            val subErrs = it.cause?.let { c -> "${c.javaClass.simpleName}: ${c.message}" } ?: "Sin sub-errores"
             LiveAuditLog.log("YT_STREAM", it.message ?: "Error extrayendo flujo", it, mapOf("URL" to track.uriOrUrl, "SubErrors" to subErrs))
             Pair("", null)
         }
