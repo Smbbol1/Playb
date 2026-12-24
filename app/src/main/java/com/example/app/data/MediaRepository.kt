@@ -116,7 +116,7 @@ class MediaRepository(private val context: Context) {
         if (audioOnly && cachedFile.exists() && cachedFile.length() > 1024) {
             return@withContext Pair(cachedFile.toURI().toString(), null)
         }
-        var extRef: org.schabi.newpipe.extractor.Extractor? = null
+        var extRef: org.schabi.newpipe.extractor.stream.StreamExtractor? = null
         runCatching {
             ensureNewPipe()
             val ext = ServiceList.YouTube.getStreamExtractor(track.uriOrUrl)
@@ -168,7 +168,7 @@ class MediaRepository(private val context: Context) {
     }.getOrDefault(false)
 
     private fun fetchFallbackAudio(ytUrl: String): String {
-        val vid = Regex("(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})").find(ytUrl)?.groupValues?.getOrNull(1) ?: return ""
+        val vid = Regex("""(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})""").find(ytUrl)?.groupValues?.getOrNull(1) ?: return ""
         val hosts = listOf("https://kavin.rocks", "https://adminforge.de", "https://nadeko.net")
         for (h in hosts) {
             val u = runCatching {
@@ -196,7 +196,7 @@ class MediaRepository(private val context: Context) {
 
     fun loadHybridPlaylist(): List<TrackItem> {
         if (!playlistFile.exists()) return emptyList()
-        runCatching {
+        return runCatching {
             val arr = JSONArray(playlistFile.readText(Charsets.UTF_8))
             (0 until arr.length()).map { TrackItem.fromJson(arr.getJSONObject(it)) }
         }.getOrDefault(emptyList())

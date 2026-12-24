@@ -21,17 +21,12 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
 
-      - name: Generate Release Keystore
+      - name: Decode Release Keystore
         env:
-          KP: ${{ secrets.APP_KEYSTORE_PASSWORD }}
-          KA: ${{ secrets.APP_KEY_ALIAS }}
-          AP: ${{ secrets.APP_KEY_PASSWORD }}
+          B64: ${{ secrets.APP_KEYSTORE_B64 }}
         run: |
-          if [ -n "$KP" ]; then
-            keytool -genkeypair -v -keystore "$RUNNER_TEMP/release.keystore" \
-              -storetype PKCS12 -alias "$KA" -keyalg RSA -keysize 2048 -validity 9125 \
-              -storepass "$KP" -keypass "$AP" \
-              -dname "CN=PlayB, OU=Dev, O=Personal, L=LaPaz, ST=LaPaz, C=BO"
+          if [ -n "$B64" ]; then
+            printf "%s" "$B64" | tr -d '\n\r ' | base64 -d > "$RUNNER_TEMP/release.keystore" && test -s "$RUNNER_TEMP/release.keystore"
           fi
 
       - name: Build Signed Release APK
