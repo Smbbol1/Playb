@@ -126,14 +126,11 @@ class MediaRepository(private val context: Context) {
             val bestAudio = info.audioStreams.filter { !it.content.isNullOrBlank() }.maxByOrNull { it.averageBitrate }?.content
                 ?: info.videoStreams.filter { !it.content.isNullOrBlank() }.minByOrNull { it.height }?.content
                 ?: ""
-            if (bestAudio.isBlank()) {
+            if (bestAudio.isBlank() || !isUrlPlayable(bestAudio)) {
                 val allErrs = info.errors.mapIndexed { idx, e -> "#$idx ${e.javaClass.simpleName}: ${e.message}" }.joinToString(" | ")
-                LiveAuditLog.log(
-                    "YT_STREAM",
-                    "Sin flujos reproducibles para video",
-                    info.errors.firstOrNull(),
-                    mapOf("URL" to track.uriOrUrl, "AudioCount" to info.audioStreams.size.toString(), "VideoCount" to info.videoStreams.size.toString(), "SubErrors" to allErrs.ifBlank { "Ninguno" })
-                )
+                LiveAuditLog.log("YT_STREAM", "NewPipe sin stream valido, activando respaldo", info.errors.firstOrNull(), mapOf("URL" to track.uriOrUrl, "SubErrors" to allErrs.ifBlank { "HTTP/Vacio" }))
+                val fb = fetchFallbackAudio(track.uriOrUrl)
+                if (fb.isNotBlank()) return@runCatching Pair(fb, null)
             }
             val bestVideo = if (!audioOnly) {
                 info.videoStreams.filter { !it.content.isNullOrBlank() && it.height <= 480 }.maxByOrNull { it.height }?.content
@@ -163,6 +160,27 @@ class MediaRepository(private val context: Context) {
             LiveAuditLog.log("YT_CACHE", it.message ?: "Error guardando cache")
             false
         }
+    }
+
+    private fun isUrlPlayable(url: String): Boolean = runCatching {
+        val req = Request.Builder().url(url).header("Range", "bytes=0-1023").build()
+        httpClient.newCall(req).execute().use { it.code in 200..206 }
+    }.getOrDefault(false)
+
+    private fun fetchFallbackAudio(ytUrl: String): String {
+        val vid = Regex("(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})").find(ytUrl)?.groupValues?.getOrNull(1) ?: return ""
+        val hosts = listOf("https://kavin.rocks", "https://adminforge.de", "https://nadeko.net")
+        for (h in hosts) {
+            val u = runCatching {
+                val target = if (h.contains("invidious") || h.contains("nadeko")) "$h/videos/$vid" else "$h/streams/$vid"
+                val body = httpClient.newCall(Request.Builder().url(target).header("User-Agent", "Mozilla/5.0").build()).execute().use { it.body?.string() ?: "" }
+                val obj = org.json.JSONObject(body)
+                val arr = obj.optJSONArray("audioStreams") ?: obj.optJSONArray("adaptiveFormats") ?: return@runCatching ""
+                (0 until arr.length()).map { arr.getJSONObject(it) }.firstOrNull { it.optString("mimeType", it.optString("type")).contains("audio") && it.optString("url").startsWith("http") }?.optString("url") ?: ""
+            }.getOrDefault("")
+            if (u.isNotBlank() && isUrlPlayable(u)) return u
+        }
+        return ""
     }
 
     private fun enforceCacheLimit(maxMb: Int) {
