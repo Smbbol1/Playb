@@ -1,4 +1,12 @@
 package com.example.app
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 
 import android.Manifest
 import android.content.ClipData
@@ -66,6 +74,10 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val repo = remember { MediaRepository(ctx) }
+    val pm = remember { ctx.getSystemService(Context.POWER_SERVICE) as PowerManager }
+    var isBgOk by remember { mutableStateOf(pm.isIgnoringBatteryOptimizations(ctx.packageName)) }
+    val lco = LocalLifecycleOwner.current
+    DisposableEffect(lco) { val o = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) isBgOk = pm.isIgnoringBatteryOptimizations(ctx.packageName) }; lco.lifecycle.addObserver(o); onDispose { lco.lifecycle.removeObserver(o) } }
 
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -205,7 +217,7 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
                             CircularProgressIndicator(color = AccentGreen, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(10.dp))
                         }
-                        Surface(color = DarkSurface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, DarkBorder)) {
+                        Surface(color = if (isBgOk) AccentGreen.copy(0.22f) else DarkSurface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, if (isBgOk) AccentGreen else DarkBorder), modifier = Modifier.clickable { runCatching { ctx.startActivity(Intent(if (!isBgOk) Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS else Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))) }.onFailure { runCatching { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } } }) { Text(if (isBgOk) "2do Plano ON" else "2do Plano OFF", color = if (isBgOk) AccentGreen else Color.LightGray, fontWeight = if (isBgOk) FontWeight.Bold else FontWeight.Normal, fontSize = 11.sp, modifier = Modifier.padding(9.dp, 4.dp)) }; Spacer(Modifier.width(6.dp)); Surface(color = DarkSurface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, DarkBorder)) {
                             Text(
                                 text = if (audioOnly) "AMOLED - Solo Audio" else "AMOLED - Video",
                                 color = Color.LightGray,

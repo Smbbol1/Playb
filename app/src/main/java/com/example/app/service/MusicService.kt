@@ -72,7 +72,7 @@ class MusicService : MediaSessionService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var loadJob: Job? = null
     private var preloadJob: Job? = null
-    private var preloadedPair: Pair<String, Pair<String, String>>? = null
+    private var preloadedPair: Pair<String, Pair<String, String?>>? = null
     private var cpuWakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private val repo by lazy { MediaRepository(applicationContext) }
