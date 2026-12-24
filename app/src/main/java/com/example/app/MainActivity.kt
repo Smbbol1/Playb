@@ -112,14 +112,6 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
         }, MoreExecutors.directExecutor())
     }
 
-    LaunchedEffect(externalUri, controller) {
-        if (externalUri != null && controller != null) {
-            val name = externalUri.lastPathSegment?.substringAfterLast(chr(47)) ?: "Audio Externo"
-            playTrack(TrackItem("ext_" + externalUri.hashCode(), name, "Archivo Externo", externalUri.toString(), false, 0L))
-            onConsumeUri()
-        }
-    }
-
     LaunchedEffect(sleepMinutesLeft) {
         if (sleepMinutesLeft > 0) {
             delay(60_000L)
@@ -168,6 +160,14 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
                 play()
             }
             currentTrack = track
+        }
+    }
+
+    LaunchedEffect(externalUri, controller) {
+        if (externalUri != null && controller != null) {
+            val name = externalUri.lastPathSegment?.substringAfterLast(47.toChar()) ?: "Audio Externo"
+            playTrack(TrackItem("ext_" + externalUri.hashCode(), name, "Archivo Externo", externalUri.toString(), false, 0L))
+            onConsumeUri()
         }
     }
 
