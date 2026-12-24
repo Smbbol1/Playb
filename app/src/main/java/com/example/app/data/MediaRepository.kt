@@ -116,8 +116,8 @@ class MediaRepository(private val context: Context) {
         if (audioOnly && cachedFile.exists() && cachedFile.length() > 1024) {
             return@withContext Pair(cachedFile.toURI().toString(), null)
         }
-        var extRef: org.schabi.newpipe.extractor.stream.StreamExtractor? = null
-        return runCatching {
+        var extRef: org.schabi.newpipe.extractor.Extractor? = null
+        runCatching {
             ensureNewPipe()
             val ext = ServiceList.YouTube.getStreamExtractor(track.uriOrUrl)
             extRef = ext
@@ -137,7 +137,7 @@ class MediaRepository(private val context: Context) {
             } else null
             Pair(bestAudio, bestVideo)
         }.getOrElse {
-            val subErrs = extRef?.errors?.mapIndexed { i, e -> "#$i ${e.javaClass.simpleName}: ${e.message}" }?.joinToString(" | ") ?: "Sin sub-errores"
+            val subErrs = extRef?.errors?.mapIndexed { i: Int, e: Throwable -> "#$i ${e.javaClass.simpleName}: ${e.message}" }?.joinToString(" | ") ?: "Sin sub-errores"
             LiveAuditLog.log("YT_STREAM", it.message ?: "Error extrayendo flujo", it, mapOf("URL" to track.uriOrUrl, "SubErrors" to subErrs))
             Pair("", null)
         }
@@ -196,7 +196,7 @@ class MediaRepository(private val context: Context) {
 
     fun loadHybridPlaylist(): List<TrackItem> {
         if (!playlistFile.exists()) return emptyList()
-        return runCatching {
+        runCatching {
             val arr = JSONArray(playlistFile.readText(Charsets.UTF_8))
             (0 until arr.length()).map { TrackItem.fromJson(arr.getJSONObject(it)) }
         }.getOrDefault(emptyList())
