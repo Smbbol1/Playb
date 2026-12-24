@@ -73,16 +73,15 @@ class MusicService : MediaSessionService() {
         loadJob?.cancel()
         loadJob = serviceScope.launch {
             onLoadingChanged?.invoke(true)
-            val streamPair = if (track.isYoutube) repo.resolvePlayableStream(track, audioOnly) else Pair(track.sourceUri, "audio/*")
+            val streamPair = if (track.isYoutube) repo.resolvePlayableStream(track, audioOnly) else Pair(track.uriOrUrl, "audio/*")
             onLoadingChanged?.invoke(false)
-            if (streamPair == null) { onNextTrack?.invoke(); return@launch }
-            val resolved = track.copy(sourceUri = streamPair.first)
+            if (streamPair == null || streamPair.first.isBlank()) { onNextTrack?.invoke(); return@launch }
+            val resolved = track.copy(uriOrUrl = streamPair.first)
             currentServiceTrack = resolved
             onTrackChanged?.invoke(resolved)
             val p = playerInstance ?: return@launch
-            val artUri: Uri? = resolved.artworkUri?.let { Uri.parse(it) }
-            val meta = MediaMetadata.Builder().setTitle(resolved.title).setArtist(resolved.artist).setArtworkUri(artUri).build()
-            val item = MediaItem.Builder().setMediaId(resolved.id).setUri(resolved.sourceUri).setMimeType(streamPair.second).setMediaMetadata(meta).build()
+            val meta = MediaMetadata.Builder().setTitle(resolved.title).setArtist(resolved.artist).build()
+            val item = MediaItem.Builder().setMediaId(resolved.id).setUri(streamPair.first).setMimeType(streamPair.second).setMediaMetadata(meta).build()
             setAudioOnlyMode(audioOnly)
             p.setMediaItem(item)
             p.prepare()
