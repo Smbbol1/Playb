@@ -96,7 +96,7 @@ class MusicService : MediaSessionService() {
             onLoadingChanged?.invoke(true)
             val cached = preloadedPair?.takeIf { it.first == track.id }?.second
             val streamPair = when {
-                !track.isYoutube -> Pair(track.uriOrUrl, "audio/*")
+                !track.isYoutube -> Pair(track.uriOrUrl, null)
                 cached != null -> cached
                 else -> repo.resolvePlayableStream(track, audioOnly)
             }
