@@ -157,6 +157,8 @@ fun FullPlayerSheet(
 ) {
     var showEqDialog by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
+    var showYtLoginDialog by remember { mutableStateOf(false) }
+    var ytLoggedIn by remember { mutableStateOf(com.example.app.data.YouTubeAuthHelper.hasSession()) }
     var progress by remember { mutableFloatStateOf(0f) }
     var showVideoControls by remember { mutableStateOf(false) }
     val isVideoMode = track?.isVideo == true
@@ -241,9 +243,35 @@ fun FullPlayerSheet(
                     TextButton(onClick = { showSleepDialog = true }) { Icon(Icons.Rounded.Bedtime, null, tint = if (sleepMinutesLeft > 0) AccentGreen else Color.Gray); Spacer(Modifier.width(4.dp)); Text(if (sleepMinutesLeft > 0) "${sleepMinutesLeft}m" else "Timer", color = Color.LightGray, fontSize = 12.sp) }
                     TextButton(onClick = onToggleWifiOnly) { Icon(if (wifiOnly) Icons.Rounded.WifiLock else Icons.Rounded.Wifi, null, tint = if (wifiOnly) AccentGreen else Color.Gray); Spacer(Modifier.width(4.dp)); Text(if (wifiOnly) "Solo Wi-Fi" else "Red Libre", color = Color.LightGray, fontSize = 12.sp) }
                     TextButton(onClick = onExportPlaylist) { Icon(Icons.Rounded.SaveAlt, null, tint = Color.Gray); Spacer(Modifier.width(4.dp)); Text("Respaldar", color = Color.LightGray, fontSize = 12.sp) }
+        TextButton(onClick = { showYtLoginDialog = true }) { Icon(Icons.Rounded.AccountCircle, null, tint = if (ytLoggedIn) AccentGreen else Color.Gray); Spacer(Modifier.width(4.dp)); Text(if (ytLoggedIn) "YT Activo" else "Cuenta YT", color = if (ytLoggedIn) AccentGreen else Color.LightGray, fontSize = 12.sp) }
                 }
             }
         }
+    }
+    if (showYtLoginDialog) {
+        AlertDialog(
+            onDismissRequest = { ytLoggedIn = com.example.app.data.YouTubeAuthHelper.hasSession(); showYtLoginDialog = false },
+            containerColor = DarkSurface,
+            title = { Text("Cuenta YouTube (Anti-VPN)", color = Color.White) },
+            text = {
+                Column {
+                    Text("Inicia sesion una vez para evitar bloqueos de IP en VPN.", color = Color.LightGray, fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                    AndroidView(factory = { ctx ->
+                        android.webkit.WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            android.webkit.CookieManager.getInstance().setAcceptCookie(true)
+                            android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                            webViewClient = android.webkit.WebViewClient()
+                            loadUrl("https://google.com")
+                        }
+                    }, modifier = Modifier.fillMaxWidth().height(340.dp))
+                }
+            },
+            dismissButton = { TextButton(onClick = { com.example.app.data.YouTubeAuthHelper.clearSession(); ytLoggedIn = false }) { Text("Cerrar sesion", color = ErrorRed) } },
+            confirmButton = { TextButton(onClick = { android.webkit.CookieManager.getInstance().flush(); ytLoggedIn = com.example.app.data.YouTubeAuthHelper.hasSession(); showYtLoginDialog = false }) { Text("Listo", color = AccentGreen) } }
+        )
     }
     if (showSleepDialog) {
         AlertDialog(

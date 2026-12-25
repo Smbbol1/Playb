@@ -205,6 +205,9 @@ class MediaRepository(private val context: Context) {
                     setRequestProperty("User-Agent", ua)
                     setRequestProperty("X-YouTube-Client-Name", when (cName) { "IOS" -> "5"; "ANDROID_VR" -> "28"; else -> "85" })
                     setRequestProperty("X-YouTube-Client-Version", cVer)
+            val ck = YouTubeAuthHelper.getCookieString()
+            if (ck.isNotBlank()) setRequestProperty("Cookie", ck)
+            YouTubeAuthHelper.getSapisidAuthHeader()?.let { setRequestProperty("Authorization", it); setRequestProperty("Origin", "https://www.youtube.com") }
                 }
                 conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }

@@ -19,7 +19,15 @@ class OkHttpDownloader : Downloader() {
     override fun execute(request: NpRequest): NpResponse {
         val builder = Request.Builder().url(request.url())
         val hasUa = request.headers().keys.any { it.equals("User-Agent", true) }
-        if (!request.headers().keys.any { it.equals("Cookie", true) }) builder.header("Cookie", "SOCS=CAI; CONSENT=YES+")
+        val ytCookie = YouTubeAuthHelper.getCookieString()
+        if (!request.headers().keys.any { it.equals("Cookie", true) }) {
+            builder.header("Cookie", if (ytCookie.isNotBlank()) ytCookie else "SOCS=CAI; CONSENT=YES+")
+        }
+        YouTubeAuthHelper.getSapisidAuthHeader()?.let { auth ->
+            builder.header("Authorization", auth)
+            builder.header("Origin", "https://www.youtube.com")
+            builder.header("X-Origin", "https://www.youtube.com")
+        }
         if (!hasUa) {
             builder.header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
         }
