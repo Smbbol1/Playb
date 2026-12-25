@@ -185,20 +185,39 @@ class MediaRepository(private val context: Context) {
         httpClient.newCall(req).execute().use { it.code in 200..206 }
     }.getOrDefault(false)
 
-    private fun fetchFallbackAudio(ytUrl: String): String {
-        val vid = Regex("""(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})""").find(ytUrl)?.groupValues?.getOrNull(1) ?: return ""
-        val hosts = listOf("https://kavin.rocks", "https://adminforge.de", "https://nadeko.net")
+    private fun fetchFallbackStreams(ytUrl: String, audioOnly: Boolean): Pair<String, String?> {
+        val vid = Regex("(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})").find(ytUrl)?.groupValues?.getOrNull(1) ?: return Pair("", null)
+        val hosts = listOf("https://kavin.rocks", "https://adminforge.de", "https://drgns.space", "https://private.coffee", "https://nerdvpn.de", "https://nadeko.net")
         for (h in hosts) {
-            val u = runCatching {
-                val target = if (h.contains("invidious") || h.contains("nadeko")) "$h/videos/$vid" else "$h/streams/$vid"
-                val body = httpClient.newCall(Request.Builder().url(target).header("User-Agent", "Mozilla/5.0").build()).execute().use { it.body?.string() ?: "" }
+            val res = runCatching {
+                val target = if ("invidious" in h || "nadeko" in h) "$h/api/v1/videos/$vid" else "$h/streams/$vid"
+                val body = httpClient.newCall(Request.Builder().url(target).header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36").build()).execute().use { it.body?.string() ?: "" }
                 val obj = org.json.JSONObject(body)
-                val arr = obj.optJSONArray("audioStreams") ?: obj.optJSONArray("adaptiveFormats") ?: return@runCatching ""
-                (0 until arr.length()).map { arr.getJSONObject(it) }.firstOrNull { it.optString("mimeType", it.optString("type")).contains("audio") && it.optString("url").startsWith("http") }?.optString("url") ?: ""
-            }.getOrDefault("")
-            if (u.isNotBlank() && isUrlPlayable(u)) return u
+                val arr = obj.optJSONArray("audioStreams") ?: obj.optJSONArray("adaptiveFormats") ?: return@runCatching Pair("", null)
+                var bestA = ""; var maxB = 0L
+                for (i in 0 until arr.length()) {
+                    val it = arr.getJSONObject(i)
+                    val mime = it.optString("mimeType", it.optString("type"))
+                    val u = it.optString("url")
+                    val br = it.optLong("bitrate", 0L)
+                    if (mime.contains("audio") && u.startsWith("http") && br >= maxB) { maxB = br; bestA = u }
+                }
+                var bestV: String? = null
+                if (!audioOnly) {
+                    val vArr = obj.optJSONArray("videoStreams") ?: arr
+                    for (i in 0 until vArr.length()) {
+                        val it = vArr.getJSONObject(i)
+                        val mime = it.optString("mimeType", it.optString("type"))
+                        val u = it.optString("url")
+                        val ht = it.optInt("height", 0)
+                        if (mime.contains("video") && u.startsWith("http") && ht in 144..480) { bestV = u; break }
+                    }
+                }
+                if (bestA.isNotBlank() && isUrlPlayable(bestA)) Pair(bestA, bestV) else Pair("", null)
+            }.getOrDefault(Pair("", null))
+            if (res.first.isNotBlank()) return res
         }
-        return ""
+        return Pair("", null)
     }
 
     private fun enforceCacheLimit(maxMb: Int) {

@@ -48,6 +48,7 @@ class MusicService : MediaSessionService() {
         var onPlaybackFailed: ((PlaybackException) -> Unit)? = null
         var serviceQueue: List<TrackItem> = emptyList()
         var currentServiceTrack: TrackItem? = null
+        private var lastRetriedId: String? = null
         var serviceAudioOnly: Boolean = false
         var onTrackChanged: ((TrackItem) -> Unit)? = null
         var onLoadingChanged: ((Boolean) -> Unit)? = null
@@ -103,7 +104,7 @@ class MusicService : MediaSessionService() {
             }
             onLoadingChanged?.invoke(false)
             if (streamPair == null || streamPair.first.isBlank()) { onNextTrack?.invoke(); return@launch }
-            val resolved = track.copy(uriOrUrl = streamPair.first)
+            val resolved = track.copy(uriOrUrl = streamPair.first, id = if (track.isYoutube) track.uriOrUrl else track.id)
             currentServiceTrack = resolved
             onTrackChanged?.invoke(resolved)
             val p = playerInstance ?: return@launch
@@ -153,6 +154,8 @@ class MusicService : MediaSessionService() {
 
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
+                val cur = currentServiceTrack
+                if (cur != null && cur.isYoutube && cur.id.startsWith("http") && lastRetriedId != cur.id) { lastRetriedId = cur.id; launchTrack(cur.copy(uriOrUrl = cur.id), serviceAudioOnly); return }
                 val item = player.currentMediaItem
                 val uriStr = item?.localConfiguration?.uri?.toString() ?: "desconocida"
                 val mime = item?.localConfiguration?.mimeType ?: "auto"
