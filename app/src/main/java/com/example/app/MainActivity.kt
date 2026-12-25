@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) { super.onPictureInPictureModeChanged(isInPictureInPictureMode); isPipState.value = isInPictureInPictureMode }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FloatingVideoOverlay.hide()
         if (savedInstanceState == null) extUri.value = intent?.data
         setContent {
             PlayBTheme { PlayBAppRoot(extUri.value, isPipState.value) { extUri.value = null } }
@@ -67,6 +68,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
+        FloatingVideoOverlay.hide()
         setIntent(intent)
         extUri.value = intent.data
     }
@@ -206,7 +208,7 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, isPipMode: Boolean = fals
             },
             isPipMode = isPipMode,
             onClose = { showFullPlayer = false },
-            onEnterPip = { (ctx as? android.app.Activity)?.let { act -> val vs = controller?.videoSize; val r = if (vs != null && vs.width > 0 && vs.height > 0) { val ratio = vs.width.toFloat() / vs.height.toFloat(); when { ratio > 2.38f -> Rational(238, 100); ratio < 0.42f -> Rational(100, 238); else -> Rational(vs.width, vs.height) } } else Rational(16, 9); act.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(r).build()) } }
+            onEnterPip = { (ctx as? android.app.Activity)?.let { act -> if (android.provider.Settings.canDrawOverlays(act)) { FloatingVideoOverlay.show(act); act.moveTaskToBack(true) } else { act.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + act.packageName))) } } }
         )
         return
     }
