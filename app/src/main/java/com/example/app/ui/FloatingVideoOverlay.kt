@@ -4,8 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.SurfaceTexture
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.util.TypedValue
 import android.view.Gravity
@@ -18,7 +18,11 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.OptIn
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import com.example.app.MainActivity
 import com.example.app.service.MusicService
 
@@ -26,17 +30,20 @@ import com.example.app.service.MusicService
 object FloatingVideoOverlay {
     private var wm: WindowManager? = null
     private var root: FrameLayout? = null
-    private var tv: TextureView? = null
+    private var exo: ExoPlayer? = null
 
     fun show(ctx: Context) {
         val app = ctx.applicationContext
-        val p = MusicService.playerInstance ?: return
+        val svcPlayer = MusicService.playerInstance ?: return
+        val uriStr = svcPlayer.currentMediaItem?.localConfiguration?.uri?.toString()
+            ?: svcPlayer.currentMediaItem?.mediaId ?: return
+        val startPos = svcPlayer.currentPosition.coerceAtLeast(0L)
+        svcPlayer.pause()
         hide()
-        MusicService.setAudioOnlyMode(false)
         val m = app.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         wm = m
         fun dp(v: Int): Int = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), app.resources.displayMetrics).toInt()
-        val ratio = if (p.videoSize.width > 0 && p.videoSize.height > 0) (p.videoSize.width.toFloat() / p.videoSize.height.toFloat()).coerceIn(0.45f, 2.2f) else 16f / 9f
+        var ratio = if (svcPlayer.videoSize.width > 0 && svcPlayer.videoSize.height > 0) (svcPlayer.videoSize.width.toFloat() / svcPlayer.videoSize.height.toFloat()).coerceIn(0.45f, 2.2f) else 16f / 9f
         var wDp = 170
         fun hPx(): Int = (dp(wDp) / ratio).toInt().coerceAtLeast(dp(34))
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
@@ -47,22 +54,25 @@ object FloatingVideoOverlay {
             background = GradientDrawable().apply { setColor(Color.BLACK); cornerRadius = dp(10).toFloat(); setStroke(dp(1), 0xFF1DB954.toInt()) }
             clipToOutline = true; keepScreenOn = true
         }
-        val texView = TextureView(app).apply {
-            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                    MusicService.setAudioOnlyMode(false)
-                    p.clearVideoSurface()
-                    p.setVideoTextureView(this@apply)
-                    p.seekTo(p.currentPosition)
-                    p.play()
-                }
-                override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
-                override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { runCatching { p.clearVideoTextureView(this@apply) }; return true }
-                override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
-            }
-        }
-        tv = texView
+        val texView = TextureView(app)
         box.addView(texView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        val player = ExoPlayer.Builder(app).build().apply {
+            setVideoTextureView(texView)
+            setMediaItem(MediaItem.fromUri(Uri.parse(uriStr)))
+            repeatMode = Player.REPEAT_MODE_ONE
+            addListener(object : Player.Listener {
+                override fun onVideoSizeChanged(vs: VideoSize) {
+                    if (vs.width > 0 && vs.height > 0) {
+                        ratio = (vs.width.toFloat() / vs.height.toFloat()).coerceIn(0.45f, 2.2f)
+                        lp.width = dp(wDp); lp.height = hPx(); runCatching { m.updateViewLayout(box, lp) }
+                    }
+                }
+            })
+            prepare()
+            seekTo(startPos)
+            playWhenReady = true
+        }
+        exo = player
         val bar = LinearLayout(app).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setBackgroundColor(0x99000000.toInt())
         }
@@ -75,8 +85,13 @@ object FloatingVideoOverlay {
         }
         bar.addView(btn("-", Color.WHITE) { applySize(wDp - 28) })
         bar.addView(btn("+", Color.WHITE) { applySize(wDp + 28) })
-        bar.addView(btn("[]", 0xFF1DB954.toInt()) { hide(); app.startActivity(Intent(app, MainActivity::class.java).apply { putExtra("expand_video", true); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP) }) })
-        bar.addView(btn("X", 0xFFFF5252.toInt()) { MusicService.playerInstance?.pause(); hide() })
+        bar.addView(btn("[]", 0xFF1DB954.toInt()) {
+            val pos = exo?.currentPosition ?: 0L
+            hide()
+            MusicService.playerInstance?.let { it.seekTo(pos); it.play() }
+            app.startActivity(Intent(app, MainActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP) })
+        })
+        bar.addView(btn("X", 0xFFFF5252.toInt()) { hide() })
         box.addView(bar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
         val scaler = ScaleGestureDetector(app, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(d: ScaleGestureDetector): Boolean { applySize((wDp * d.scaleFactor).toInt()); return true }
@@ -100,10 +115,10 @@ object FloatingVideoOverlay {
 
     fun hide() {
         runCatching {
-            val p = MusicService.playerInstance
-            tv?.let { p?.clearVideoTextureView(it) }
+            exo?.stop()
+            exo?.release()
             root?.let { wm?.removeView(it) }
         }
-        tv = null; root = null; wm = null
+        exo = null; root = null; wm = null
     }
 }
