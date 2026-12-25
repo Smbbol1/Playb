@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.app.data.LiveAuditLog
 import com.example.app.data.TrackItem
@@ -151,11 +152,15 @@ fun FullPlayerSheet(
     onSetSleepTimer: (Int) -> Unit,
     onExportPlaylist: () -> Unit,
     onClose: () -> Unit,
+    isPipMode: Boolean = false,
     onEnterPip: () -> Unit = {}
 ) {
     var showEqDialog by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
+    var showVideoControls by remember { mutableStateOf(false) }
+    val isVideoMode = track?.isVideo == true
+    val showOverlay = !isPipMode && (!isVideoMode || showVideoControls)
 
     LaunchedEffect(player, isPlaying) {
         while (true) {
@@ -166,133 +171,78 @@ fun FullPlayerSheet(
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize().background(AmoledBlack).padding(18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onClose) {
-                Icon(Icons.Rounded.KeyboardArrowDown, "Minimizar", tint = Color.White)
-            }
-            Surface(color = DarkSurface, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, DarkBorder)) {
-                Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = if (track?.isYoutube == true) Icons.Rounded.CloudQueue else Icons.Rounded.SdStorage,
-                        contentDescription = null,
-                        tint = AccentGreen,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (track?.isYoutube == true) "YouTube Stream" else "Tarjeta SD Local", color = Color.LightGray, fontSize = 12.sp)
-                }
-            }
-            if (track?.isVideo == true || track?.isYoutube == true) {
-                    IconButton(onClick = onEnterPip) { Icon(Icons.Rounded.PictureInPictureAlt, "PiP", tint = AccentGreen) }
-                }
-                IconButton(onClick = { showEqDialog = true }) {
-                Icon(Icons.Rounded.Equalizer, "Ecualizador", tint = AccentGreen)
-            }
-        }
-
-        Box(
-            modifier = if (track?.isVideo == true) Modifier.fillMaxWidth().weight(1f).background(AmoledBlack) else Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(20.dp)).background(DarkSurface),
-            contentAlignment = Alignment.Center
-        ) {
-            if ((track?.isVideo == true || (track?.isYoutube == true && !audioOnly)) && player != null) {
-                AndroidView(
-                    factory = { ctx -> PlayerView(ctx).apply { this.player = player; useController = false } },
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Rounded.Headphones, null, tint = AccentGreen, modifier = Modifier.size(84.dp))
-                    Spacer(Modifier.height(8.dp))
-                    Text("Modo Ultra Ahorro Activo", color = Color.Gray, fontSize = 12.sp)
-                }
-            }
-        }
-
-        if (track?.isYoutube == true) {
-            FilterChip(
-                selected = audioOnly,
-                onClick = onToggleAudioOnly,
-                label = { Text(if (audioOnly) "Solo Audio (Pantalla Fria)" else "Video Activo (480p Ahorro)") },
-                leadingIcon = { Icon(if (audioOnly) Icons.Rounded.Headphones else Icons.Rounded.Videocam, null, modifier = Modifier.size(18.dp)) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = AccentGreen.copy(alpha = 0.2f),
-                    selectedLabelColor = AccentGreen,
-                    selectedLeadingIconColor = AccentGreen
-                )
+    Box(modifier = Modifier.fillMaxSize().background(AmoledBlack).clickable { if (isVideoMode && !isPipMode) showVideoControls = !showVideoControls }) {
+        if (isVideoMode && player != null) {
+            AndroidView(
+                factory = { ctx -> PlayerView(ctx).apply { this.player = player; useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM } },
+                update = { pv -> pv.player = player; pv.resizeMode = if (isPipMode) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM },
+                modifier = Modifier.fillMaxSize()
             )
         }
-
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Text(track?.title ?: "Sin pista activa", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(track?.artist ?: "Selecciona una cancion", color = Color.Gray, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(8.dp))
-            Slider(
-                value = progress,
-                onValueChange = { v ->
-                    progress = v
-                    if (player != null && player.duration > 0) player.seekTo((v * player.duration).toLong())
-                },
-                colors = SliderDefaults.colors(thumbColor = AccentGreen, activeTrackColor = AccentGreen, inactiveTrackColor = DarkSurface)
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = { player?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }) {
-                Icon(Icons.Rounded.Shuffle, "Aleatorio", tint = if (player?.shuffleModeEnabled == true) AccentGreen else Color.Gray)
-            }
-            IconButton(onClick = { player?.seekToPrevious() }, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Rounded.SkipPrevious, "Anterior", tint = Color.White, modifier = Modifier.size(36.dp))
-            }
-            FilledIconButton(
-                onClick = { if (isPlaying) player?.pause() else player?.play() },
-                modifier = Modifier.size(66.dp),
-                shape = CircleShape,
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = AccentGreen)
+        if (showOverlay) {
+            Column(
+                modifier = Modifier.fillMaxSize().background(if (isVideoMode) Color(0x88000000) else AmoledBlack).padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/Pausa", tint = AmoledBlack, modifier = Modifier.size(38.dp))
-            }
-            IconButton(onClick = { player?.seekToNext() }, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Rounded.SkipNext, "Siguiente", tint = Color.White, modifier = Modifier.size(36.dp))
-            }
-            IconButton(onClick = {
-                player?.let { it.repeatMode = if (it.repeatMode == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_ONE }
-            }) {
-                Icon(Icons.Rounded.RepeatOne, "Repetir", tint = if (player?.repeatMode == Player.REPEAT_MODE_ONE) AccentGreen else Color.Gray)
-            }
-        }
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-            TextButton(onClick = { showSleepDialog = true }) {
-                Icon(Icons.Rounded.Bedtime, null, tint = if (sleepMinutesLeft > 0) AccentGreen else Color.Gray)
-                Spacer(Modifier.width(4.dp))
-                Text(if (sleepMinutesLeft > 0) "${sleepMinutesLeft}m" else "Timer", color = Color.LightGray, fontSize = 12.sp)
-            }
-            TextButton(onClick = onToggleWifiOnly) {
-                Icon(if (wifiOnly) Icons.Rounded.WifiLock else Icons.Rounded.Wifi, null, tint = if (wifiOnly) AccentGreen else Color.Gray)
-                Spacer(Modifier.width(4.dp))
-                Text(if (wifiOnly) "Solo Wi-Fi" else "Red Libre", color = Color.LightGray, fontSize = 12.sp)
-            }
-            TextButton(onClick = onExportPlaylist) {
-                Icon(Icons.Rounded.SaveAlt, null, tint = Color.Gray)
-                Spacer(Modifier.width(4.dp))
-                Text("Respaldar", color = Color.LightGray, fontSize = 12.sp)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Minimizar", tint = Color.White) }
+                    Surface(color = DarkSurface, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, DarkBorder)) {
+                        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(if (track?.isYoutube == true) Icons.Rounded.CloudQueue else Icons.Rounded.SdStorage, null, tint = AccentGreen, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (track?.isYoutube == true) "YouTube Stream" else "Tarjeta SD Local", color = Color.LightGray, fontSize = 12.sp)
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isVideoMode || track?.isYoutube == true) {
+                            IconButton(onClick = onEnterPip) { Icon(Icons.Rounded.PictureInPictureAlt, "PiP", tint = AccentGreen) }
+                        }
+                        IconButton(onClick = { showEqDialog = true }) { Icon(Icons.Rounded.Equalizer, "Ecualizador", tint = AccentGreen) }
+                    }
+                }
+                if (!isVideoMode) {
+                    Box(modifier = Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(20.dp)).background(DarkSurface), contentAlignment = Alignment.Center) {
+                        if (track?.isYoutube == true && !audioOnly && player != null) {
+                            AndroidView(factory = { ctx -> PlayerView(ctx).apply { this.player = player; useController = false } }, modifier = Modifier.fillMaxSize())
+                        } else {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Rounded.Headphones, null, tint = AccentGreen, modifier = Modifier.size(84.dp))
+                                Spacer(Modifier.height(8.dp))
+                                Text("Modo Ultra Ahorro Activo", color = Color.Gray, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+                if (track?.isYoutube == true) {
+                    FilterChip(
+                        selected = audioOnly, onClick = onToggleAudioOnly,
+                        label = { Text(if (audioOnly) "Solo Audio (Pantalla Fria)" else "Video Activo (480p Ahorro)") },
+                        leadingIcon = { Icon(if (audioOnly) Icons.Rounded.Headphones else Icons.Rounded.Videocam, null, modifier = Modifier.size(18.dp)) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AccentGreen.copy(alpha = 0.2f), selectedLabelColor = AccentGreen, selectedLeadingIconColor = AccentGreen)
+                    )
+                }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(track?.title ?: "Sin pista activa", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track?.artist ?: "Selecciona una cancion", color = Color.Gray, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(8.dp))
+                    Slider(value = progress, onValueChange = { v -> progress = v; if (player != null && player.duration > 0) player.seekTo((v * player.duration).toLong()) }, colors = SliderDefaults.colors(thumbColor = AccentGreen, activeTrackColor = AccentGreen, inactiveTrackColor = DarkSurface))
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { player?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }) { Icon(Icons.Rounded.Shuffle, "Aleatorio", tint = if (player?.shuffleModeEnabled == true) AccentGreen else Color.Gray) }
+                    IconButton(onClick = { player?.seekToPrevious() }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.SkipPrevious, "Anterior", tint = Color.White, modifier = Modifier.size(36.dp)) }
+                    FilledIconButton(onClick = { if (isPlaying) player?.pause() else player?.play() }, modifier = Modifier.size(66.dp), shape = CircleShape, colors = IconButtonDefaults.filledIconButtonColors(containerColor = AccentGreen)) { Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/Pausa", tint = AmoledBlack, modifier = Modifier.size(38.dp)) }
+                    IconButton(onClick = { player?.seekToNext() }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.SkipNext, "Siguiente", tint = Color.White, modifier = Modifier.size(36.dp)) }
+                    IconButton(onClick = { player?.let { it.repeatMode = if (it.repeatMode == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_ONE } }) { Icon(Icons.Rounded.RepeatOne, "Repetir", tint = if (player?.repeatMode == Player.REPEAT_MODE_ONE) AccentGreen else Color.Gray) }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                    TextButton(onClick = { showSleepDialog = true }) { Icon(Icons.Rounded.Bedtime, null, tint = if (sleepMinutesLeft > 0) AccentGreen else Color.Gray); Spacer(Modifier.width(4.dp)); Text(if (sleepMinutesLeft > 0) "${sleepMinutesLeft}m" else "Timer", color = Color.LightGray, fontSize = 12.sp) }
+                    TextButton(onClick = onToggleWifiOnly) { Icon(if (wifiOnly) Icons.Rounded.WifiLock else Icons.Rounded.Wifi, null, tint = if (wifiOnly) AccentGreen else Color.Gray); Spacer(Modifier.width(4.dp)); Text(if (wifiOnly) "Solo Wi-Fi" else "Red Libre", color = Color.LightGray, fontSize = 12.sp) }
+                    TextButton(onClick = onExportPlaylist) { Icon(Icons.Rounded.SaveAlt, null, tint = Color.Gray); Spacer(Modifier.width(4.dp)); Text("Respaldar", color = Color.LightGray, fontSize = 12.sp) }
+                }
             }
         }
     }
-
     if (showSleepDialog) {
         AlertDialog(
             onDismissRequest = { showSleepDialog = false },

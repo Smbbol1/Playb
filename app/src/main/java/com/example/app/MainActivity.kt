@@ -56,11 +56,13 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val extUri = mutableStateOf<android.net.Uri?>(null)
+    private val isPipState = mutableStateOf(false)
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) { super.onPictureInPictureModeChanged(isInPictureInPictureMode); isPipState.value = isInPictureInPictureMode }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) extUri.value = intent?.data
         setContent {
-            PlayBTheme { PlayBAppRoot(extUri.value) { extUri.value = null } }
+            PlayBTheme { PlayBAppRoot(extUri.value, isPipState.value) { extUri.value = null } }
         }
     }
     override fun onNewIntent(intent: android.content.Intent) {
@@ -71,7 +73,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit = {}) {
+fun PlayBAppRoot(externalUri: android.net.Uri? = null, isPipMode: Boolean = false, onConsumeUri: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val repo = remember { MediaRepository(ctx) }
@@ -202,6 +204,7 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
                 cm.setPrimaryClip(ClipData.newPlainText("PlayB_Backup", repo.exportPlaylistJson()))
                 Toast.makeText(ctx, "Lista JSON copiada al portapapeles", Toast.LENGTH_SHORT).show()
             },
+            isPipMode = isPipMode,
             onClose = { showFullPlayer = false },
             onEnterPip = { (ctx as? android.app.Activity)?.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(9, 16)).build()) }
         )
