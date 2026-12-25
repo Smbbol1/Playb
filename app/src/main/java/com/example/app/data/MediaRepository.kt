@@ -186,7 +186,7 @@ class MediaRepository(private val context: Context) {
     }.getOrDefault(false)
 
     private fun fetchFallbackStreams(ytUrl: String, audioOnly: Boolean): Pair<String, String?> {
-        val vid = Regex("(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})").find(ytUrl)?.groupValues?.getOrNull(1) ?: return Pair("", null)
+        val vid = Regex("(?:v=|youtu\\.be/|shorts/)([A-Za-z0-9_-]{11})").find(ytUrl)?.groupValues?.getOrNull(1) ?: return Pair("", null)
         val hosts = listOf("https://kavin.rocks", "https://adminforge.de", "https://drgns.space", "https://private.coffee", "https://nerdvpn.de", "https://nadeko.net")
         for (h in hosts) {
             val res = runCatching {
