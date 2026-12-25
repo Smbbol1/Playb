@@ -206,7 +206,7 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, isPipMode: Boolean = fals
             },
             isPipMode = isPipMode,
             onClose = { showFullPlayer = false },
-            onEnterPip = { (ctx as? android.app.Activity)?.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(9, 16)).build()) }
+            onEnterPip = { (ctx as? android.app.Activity)?.let { act -> val vs = controller?.videoSize; val r = if (vs != null && vs.width > 0 && vs.height > 0) { val ratio = vs.width.toFloat() / vs.height.toFloat(); when { ratio > 2.38f -> Rational(238, 100); ratio < 0.42f -> Rational(100, 238); else -> Rational(vs.width, vs.height) } } else Rational(16, 9); act.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(r).build()) } }
         )
         return
     }
