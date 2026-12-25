@@ -189,23 +189,26 @@ class MediaRepository(private val context: Context) {
         val vid = Regex("(?:v=|youtu[.]be/|shorts/)([A-Za-z0-9_-]{11})").find(ytUrl)?.groupValues?.getOrNull(1) ?: return Pair("", null)
         val clients = listOf(
             Triple("ANDROID_VR", "1.56.21", "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12; Quest 3 Build/SQ3A.220605.009.A1) gzip"),
+            Triple("TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0", "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/5.0 Chrome/85.0.4183.93 TV Safari/537.36"),
             Triple("IOS", "19.29.1", "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)")
         )
         val freshClient = OkHttpClient.Builder().connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS).readTimeout(12, java.util.concurrent.TimeUnit.SECONDS).build()
         for ((cName, cVer, ua) in clients) {
             val res = runCatching {
                 val clientObj = org.json.JSONObject().put("clientName", cName).put("clientVersion", cVer).put("hl", "es").put("gl", "US")
-                val payload = org.json.JSONObject().put("videoId", vid).put("context", org.json.JSONObject().put("client", clientObj)).toString()
+                val rootObj = org.json.JSONObject().put("videoId", vid).put("context", org.json.JSONObject().put("client", clientObj))
+                if (cName.startsWith("TV")) rootObj.put("thirdParty", org.json.JSONObject().put("embedUrl", "https://www.youtube.com/"))
+                val payload = rootObj.toString()
                 val req = Request.Builder()
-                    .url("https://youtube.com"+"/youtubei/v1/player?prettyPrint=false")
-                    .post(okhttp3.RequestBody.Companion.run { payload.toRequestBody(okhttp3.MediaType.Companion.run { "application/json; charset=utf-8".toMediaType() }) })
+                    .url("https://www.youtube.com" + "/youtubei/v1/player?prettyPrint=false")
+                    .post(okhttp3.RequestBody.Companion.create(payload, okhttp3.MediaType.Companion.get("application/json; charset=utf-8")))
                     .header("User-Agent", ua)
-                    .header("X-YouTube-Client-Name", if (cName == "IOS") "5" else "28")
+                    .header("X-YouTube-Client-Name", when (cName) { "IOS" -> "5"; "ANDROID_VR" -> "28"; else -> "85" })
                     .header("X-YouTube-Client-Version", cVer)
                     .build()
                 val body = freshClient.newCall(req).execute().use { it.body?.string() ?: "" }
                 val sd = org.json.JSONObject(body).optJSONObject("streamingData") ?: return@runCatching Pair("", null)
-                val af = sd.optJSONArray("adaptiveFormats") ?: return@runCatching Pair("", null)
+                val af = sd.optJSONArray("adaptiveFormats") ?: sd.optJSONArray("formats") ?: return@runCatching Pair("", null)
                 var bestA = ""; var maxB = 0L; var bestV: String? = null
                 for (i in 0 until af.length()) {
                     val it = af.getJSONObject(i)
@@ -237,6 +240,9 @@ class MediaRepository(private val context: Context) {
                 wv.settings.domStorageEnabled = true
                 wv.settings.mediaPlaybackRequiresUserGesture = false
                 wv.webViewClient = object : android.webkit.WebViewClient() {
+                    override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                        view?.evaluateJavascript("document.querySelector(video)?.play();document.querySelector(.ytp-large-play-button)?.click();", null)
+                    }
                     override fun shouldInterceptRequest(view: android.webkit.WebView?, request: android.webkit.WebResourceRequest?): android.webkit.WebResourceResponse? {
                         val u = request?.url?.toString() ?: return null
                         if (captured.isBlank() && "googlevideo.com" in u && ("mime=audio" in u || "itag=18" in u || "itag=140" in u || "itag=251" in u)) {
@@ -247,10 +253,10 @@ class MediaRepository(private val context: Context) {
                         return super.shouldInterceptRequest(view, request)
                     }
                 }
-                wv.loadUrl("https://youtube.com"+"/watch?v="+vid)
+                wv.loadUrl("https://youtube.com" + "/watch?v=" + vid)
             }.onFailure { latch.countDown() }
         }
-        latch.await(11, java.util.concurrent.TimeUnit.SECONDS)
+        latch.await(12, java.util.concurrent.TimeUnit.SECONDS)
         return captured
     }
 
