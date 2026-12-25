@@ -13,7 +13,9 @@ import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.Build
+import android.app.PictureInPictureParams
 import android.os.Bundle
+import android.util.Rational
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -87,6 +89,7 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
     var showFullPlayer by remember { mutableStateOf(false) }
 
     var localTracks by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
+    var localVideos by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
     var ytTracks by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
     var hybridPlaylist by remember { mutableStateOf(repo.loadHybridPlaylist()) }
     var searchQuery by remember { mutableStateOf("") }
@@ -99,13 +102,14 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
-        scope.launch { localTracks = repo.scanLocalAudio() }
+        scope.launch { localTracks = repo.scanLocalAudio(); localVideos = repo.scanLocalVideos() }
     }
 
     LaunchedEffect(Unit) {
         val perms = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= 33) {
             perms.add(Manifest.permission.READ_MEDIA_AUDIO)
+            perms.add(Manifest.permission.READ_MEDIA_VIDEO)
             perms.add(Manifest.permission.POST_NOTIFICATIONS)
         } else {
             perms.add(Manifest.permission.READ_EXTERNAL_STORAGE)
@@ -171,7 +175,9 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
     LaunchedEffect(externalUri, controller) {
         if (externalUri != null && controller != null) {
             val name = externalUri.lastPathSegment?.substringAfterLast(47.toChar()) ?: "Audio Externo"
-            playTrack(TrackItem("ext_" + externalUri.hashCode(), name, "Archivo Externo", externalUri.toString(), false, 0L))
+            val isVid = (ctx.contentResolver.getType(externalUri)?.startsWith("video/") == true) || name.lowercase().endsWith(".mp4")
+            if (isVid) { audioOnly = false; showFullPlayer = true }
+            playTrack(TrackItem("ext_" + externalUri.hashCode(), name, if (isVid) "Video MP4" else "Archivo Externo", externalUri.toString(), false, 0L, false, isVid))
             onConsumeUri()
         }
     }
@@ -196,7 +202,8 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
                 cm.setPrimaryClip(ClipData.newPlainText("PlayB_Backup", repo.exportPlaylistJson()))
                 Toast.makeText(ctx, "Lista JSON copiada al portapapeles", Toast.LENGTH_SHORT).show()
             },
-            onClose = { showFullPlayer = false }
+            onClose = { showFullPlayer = false },
+            onEnterPip = { (ctx as? android.app.Activity)?.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(9, 16)).build()) }
         )
         return
     }
@@ -261,6 +268,7 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
                     NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Rounded.SdStorage, null) }, label = { Text("Tarjeta SD") })
                     NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Rounded.OndemandVideo, null) }, label = { Text("YouTube") })
                     NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Rounded.QueueMusic, null) }, label = { Text("Hibridas (${hybridPlaylist.size})") })
+                NavigationBarItem(selected = selectedTab == 3, onClick = { selectedTab = 3 }, icon = { Icon(Icons.Rounded.VideoLibrary, null) }, label = { Text("Videos") })
                 }
             }
         }
@@ -337,6 +345,11 @@ fun PlayBAppRoot(externalUri: android.net.Uri? = null, onConsumeUri: () -> Unit 
                                 }
                             )
                         }
+                    }
+                }
+                3 -> {
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        items(localVideos) { t -> TrackRowItem(track = t, isCurrent = currentTrack?.id == t.id, onPlay = { audioOnly = false; showFullPlayer = true; playTrack(t, localVideos) }, onAddPlaylist = { hybridPlaylist = hybridPlaylist + t; repo.saveHybridPlaylist(hybridPlaylist) }) }
                     }
                 }
                 2 -> {

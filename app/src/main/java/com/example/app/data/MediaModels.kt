@@ -14,7 +14,8 @@ data class TrackItem(
     val uriOrUrl: String,
     val isYoutube: Boolean,
     val durationMs: Long = 0L,
-    val isCached: Boolean = false
+    val isCached: Boolean = false,
+    val isVideo: Boolean = false
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -23,6 +24,7 @@ data class TrackItem(
         put("uriOrUrl", uriOrUrl)
         put("isYoutube", isYoutube)
         put("durationMs", durationMs)
+        put("isVideo", isVideo)
     }
 
     companion object {
@@ -32,7 +34,8 @@ data class TrackItem(
             artist = obj.optString("artist", "Desconocido"),
             uriOrUrl = obj.optString("uriOrUrl"),
             isYoutube = obj.optBoolean("isYoutube", false),
-            durationMs = obj.optLong("durationMs", 0L)
+            durationMs = obj.optLong("durationMs", 0L),
+            isVideo = obj.optBoolean("isVideo", false)
         )
     }
 }

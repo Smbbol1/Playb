@@ -84,6 +84,24 @@ class MediaRepository(private val context: Context) {
         list
     }
 
+    suspend fun scanLocalVideos(): List<TrackItem> = withContext(Dispatchers.IO) {
+        val list = mutableListOf<TrackItem>()
+        val uri = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        val proj = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.TITLE, MediaStore.Video.Media.DURATION)
+        runCatching {
+            context.contentResolver.query(uri, proj, null, null, MediaStore.Video.Media.DATE_ADDED + " DESC")?.use { c ->
+                val idCol = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+                val titleCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.TITLE)
+                val durCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+                while (c.moveToNext()) {
+                    val id = c.getLong(idCol)
+                    list.add(TrackItem("vid_" + id, c.getString(titleCol) ?: "Video MP4", "Video Local", ContentUris.withAppendedId(uri, id).toString(), false, c.getLong(durCol), false, true))
+                }
+            }
+        }
+        list
+    }
+
     suspend fun searchYoutube(query: String): List<TrackItem> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
         runCatching {

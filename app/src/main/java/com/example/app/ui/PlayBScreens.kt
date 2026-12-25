@@ -150,7 +150,8 @@ fun FullPlayerSheet(
     onToggleWifiOnly: () -> Unit,
     onSetSleepTimer: (Int) -> Unit,
     onExportPlaylist: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onEnterPip: () -> Unit = {}
 ) {
     var showEqDialog by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
@@ -190,16 +191,19 @@ fun FullPlayerSheet(
                     Text(if (track?.isYoutube == true) "YouTube Stream" else "Tarjeta SD Local", color = Color.LightGray, fontSize = 12.sp)
                 }
             }
-            IconButton(onClick = { showEqDialog = true }) {
+            if (track?.isVideo == true || track?.isYoutube == true) {
+                    IconButton(onClick = onEnterPip) { Icon(Icons.Rounded.PictureInPictureAlt, "PiP", tint = AccentGreen) }
+                }
+                IconButton(onClick = { showEqDialog = true }) {
                 Icon(Icons.Rounded.Equalizer, "Ecualizador", tint = AccentGreen)
             }
         }
 
         Box(
-            modifier = Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(20.dp)).background(DarkSurface),
+            modifier = if (track?.isVideo == true) Modifier.fillMaxWidth().weight(1f).background(AmoledBlack) else Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(20.dp)).background(DarkSurface),
             contentAlignment = Alignment.Center
         ) {
-            if (track?.isYoutube == true && !audioOnly && player != null) {
+            if ((track?.isVideo == true || (track?.isYoutube == true && !audioOnly)) && player != null) {
                 AndroidView(
                     factory = { ctx -> PlayerView(ctx).apply { this.player = player; useController = false } },
                     modifier = Modifier.fillMaxSize()
