@@ -128,7 +128,7 @@ class MediaRepository(private val context: Context) {
     }
 
     suspend fun resolvePlayableStream(track: TrackItem, audioOnly: Boolean): Pair<String, String?> = withContext(Dispatchers.IO) {
-        if (!track.isYoutube) return@withContext Pair(track.uriOrUrl, null)
+        if (!track.isYoutube || "googlevideo.com" in track.uriOrUrl) return@withContext Pair(track.uriOrUrl, null)
         val safeId = track.uriOrUrl.hashCode().toString()
         val cachedFile = File(cacheDir, "$safeId.m4a")
         if (audioOnly && cachedFile.exists() && cachedFile.length() > 1024) {
@@ -147,8 +147,8 @@ class MediaRepository(private val context: Context) {
             if (bestAudio.isBlank() || !isUrlPlayable(bestAudio)) {
                 val allErrs = info.errors.mapIndexed { idx, e -> "#$idx ${e.javaClass.simpleName}: ${e.message}" }.joinToString(" | ")
                 LiveAuditLog.log("YT_STREAM", "NewPipe sin stream valido, activando respaldo", info.errors.firstOrNull(), mapOf("URL" to track.uriOrUrl, "SubErrors" to allErrs.ifBlank { "HTTP/Vacio" }))
-                val fb = fetchFallbackAudio(track.uriOrUrl)
-                if (fb.isNotBlank()) return@runCatching Pair(fb, null)
+                val fb = fetchFallbackStreams(track.uriOrUrl, audioOnly)
+                    if (fb.first.isNotBlank()) return@runCatching fb
             }
             val bestVideo = if (!audioOnly) {
                 info.videoStreams.filter { !it.content.isNullOrBlank() && it.height <= 480 }.maxByOrNull { it.height }?.content
