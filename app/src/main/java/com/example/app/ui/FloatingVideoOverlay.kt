@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.SurfaceTexture
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.util.TypedValue
@@ -46,7 +47,20 @@ object FloatingVideoOverlay {
             background = GradientDrawable().apply { setColor(Color.BLACK); cornerRadius = dp(10).toFloat(); setStroke(dp(1), 0xFF1DB954.toInt()) }
             clipToOutline = true; keepScreenOn = true
         }
-        val texView = TextureView(app)
+        val texView = TextureView(app).apply {
+            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                    MusicService.setAudioOnlyMode(false)
+                    p.clearVideoSurface()
+                    p.setVideoTextureView(this@apply)
+                    p.seekTo(p.currentPosition)
+                    p.play()
+                }
+                override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
+                override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { runCatching { p.clearVideoTextureView(this@apply) }; return true }
+                override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+            }
+        }
         tv = texView
         box.addView(texView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         val bar = LinearLayout(app).apply {
@@ -61,8 +75,8 @@ object FloatingVideoOverlay {
         }
         bar.addView(btn("-", Color.WHITE) { applySize(wDp - 28) })
         bar.addView(btn("+", Color.WHITE) { applySize(wDp + 28) })
-        bar.addView(btn("[]", 0xFF1DB954.toInt()) { hide(); app.startActivity(Intent(app, MainActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP) }) })
-        bar.addView(btn("X", 0xFFFF5252.toInt()) { hide() })
+        bar.addView(btn("[]", 0xFF1DB954.toInt()) { hide(); app.startActivity(Intent(app, MainActivity::class.java).apply { putExtra("expand_video", true); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP) }) })
+        bar.addView(btn("X", 0xFFFF5252.toInt()) { MusicService.playerInstance?.pause(); hide() })
         box.addView(bar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
         val scaler = ScaleGestureDetector(app, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(d: ScaleGestureDetector): Boolean { applySize((wDp * d.scaleFactor).toInt()); return true }
@@ -82,7 +96,6 @@ object FloatingVideoOverlay {
             }
         }
         root = box; m.addView(box, lp)
-        texView.postDelayed({ runCatching { p.clearVideoSurface(); p.setVideoTextureView(texView); p.play() } }, 180)
     }
 
     fun hide() {
