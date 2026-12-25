@@ -186,7 +186,7 @@ class MediaRepository(private val context: Context) {
     }.getOrDefault(false)
 
     private fun fetchFallbackStreams(ytUrl: String, audioOnly: Boolean): Pair<String, String?> {
-        val vid = Regex("(?:v=|youtu\\.be/|shorts/)([A-Za-z0-9_-]{11})").find(ytUrl)?.groupValues?.getOrNull(1) ?: return Pair("", null)
+        val vid = Regex("(?:v=|youtu[.]be/|shorts/)([A-Za-z0-9_-]{11})").find(ytUrl)?.groupValues?.getOrNull(1) ?: return Pair("", null)
         val clients = listOf(
             Triple("ANDROID_VR", "1.56.21", "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12; Quest 3 Build/SQ3A.220605.009.A1) gzip"),
             Triple("IOS", "19.29.1", "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)")
@@ -197,7 +197,7 @@ class MediaRepository(private val context: Context) {
                 val clientObj = org.json.JSONObject().put("clientName", cName).put("clientVersion", cVer).put("hl", "es").put("gl", "US")
                 val payload = org.json.JSONObject().put("videoId", vid).put("context", org.json.JSONObject().put("client", clientObj)).toString()
                 val req = Request.Builder()
-                    .url("https://googleapis.com")
+                    .url("https://youtube.com"+"/youtubei/v1/player?prettyPrint=false")
                     .post(okhttp3.RequestBody.create(okhttp3.MediaType.parse("application/json; charset=utf-8"), payload))
                     .header("User-Agent", ua)
                     .header("X-YouTube-Client-Name", if (cName == "IOS") "5" else "28")
@@ -239,7 +239,7 @@ class MediaRepository(private val context: Context) {
                 wv.webViewClient = object : android.webkit.WebViewClient() {
                     override fun shouldInterceptRequest(view: android.webkit.WebView?, request: android.webkit.WebResourceRequest?): android.webkit.WebResourceResponse? {
                         val u = request?.url?.toString() ?: return null
-                        if (captured.isBlank() && "https://googlevideo.com" in u && ("mime=audio" in u || "itag=18" in u || "itag=140" in u || "itag=251" in u)) {
+                        if (captured.isBlank() && "googlevideo.com" in u && ("mime=audio" in u || "itag=18" in u || "itag=140" in u || "itag=251" in u)) {
                             captured = u.replace(Regex("&range=[^&]+"), "")
                             android.os.Handler(android.os.Looper.getMainLooper()).post { runCatching { wv.stopLoading(); wv.destroy() } }
                             latch.countDown()
@@ -247,7 +247,7 @@ class MediaRepository(private val context: Context) {
                         return super.shouldInterceptRequest(view, request)
                     }
                 }
-                wv.loadUrl("https://youtube.com")
+                wv.loadUrl("https://youtube.com"+"/watch?v="+vid)
             }.onFailure { latch.countDown() }
         }
         latch.await(11, java.util.concurrent.TimeUnit.SECONDS)
