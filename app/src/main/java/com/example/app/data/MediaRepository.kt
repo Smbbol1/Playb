@@ -187,37 +187,71 @@ class MediaRepository(private val context: Context) {
 
     private fun fetchFallbackStreams(ytUrl: String, audioOnly: Boolean): Pair<String, String?> {
         val vid = Regex("(?:v=|youtu\\.be/|shorts/)([A-Za-z0-9_-]{11})").find(ytUrl)?.groupValues?.getOrNull(1) ?: return Pair("", null)
-        val hosts = listOf("https://kavin.rocks", "https://adminforge.de", "https://drgns.space", "https://private.coffee", "https://nerdvpn.de", "https://nadeko.net")
-        for (h in hosts) {
+        val clients = listOf(
+            Triple("ANDROID_VR", "1.56.21", "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12; Quest 3 Build/SQ3A.220605.009.A1) gzip"),
+            Triple("IOS", "19.29.1", "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)")
+        )
+        val freshClient = OkHttpClient.Builder().connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS).readTimeout(12, java.util.concurrent.TimeUnit.SECONDS).build()
+        for ((cName, cVer, ua) in clients) {
             val res = runCatching {
-                val target = if ("invidious" in h || "nadeko" in h) "$h/api/v1/videos/$vid" else "$h/streams/$vid"
-                val body = httpClient.newCall(Request.Builder().url(target).header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36").build()).execute().use { it.body?.string() ?: "" }
-                val obj = org.json.JSONObject(body)
-                val arr = obj.optJSONArray("audioStreams") ?: obj.optJSONArray("adaptiveFormats") ?: return@runCatching Pair("", null)
-                var bestA = ""; var maxB = 0L
-                for (i in 0 until arr.length()) {
-                    val it = arr.getJSONObject(i)
-                    val mime = it.optString("mimeType", it.optString("type"))
+                val clientObj = org.json.JSONObject().put("clientName", cName).put("clientVersion", cVer).put("hl", "es").put("gl", "US")
+                val payload = org.json.JSONObject().put("videoId", vid).put("context", org.json.JSONObject().put("client", clientObj)).toString()
+                val req = Request.Builder()
+                    .url("https://googleapis.com")
+                    .post(okhttp3.RequestBody.create(okhttp3.MediaType.parse("application/json; charset=utf-8"), payload))
+                    .header("User-Agent", ua)
+                    .header("X-YouTube-Client-Name", if (cName == "IOS") "5" else "28")
+                    .header("X-YouTube-Client-Version", cVer)
+                    .build()
+                val body = freshClient.newCall(req).execute().use { it.body?.string() ?: "" }
+                val sd = org.json.JSONObject(body).optJSONObject("streamingData") ?: return@runCatching Pair("", null)
+                val af = sd.optJSONArray("adaptiveFormats") ?: return@runCatching Pair("", null)
+                var bestA = ""; var maxB = 0L; var bestV: String? = null
+                for (i in 0 until af.length()) {
+                    val it = af.getJSONObject(i)
+                    val mime = it.optString("mimeType")
                     val u = it.optString("url")
-                    val br = it.optLong("bitrate", 0L)
-                    if (mime.contains("audio") && u.startsWith("http") && br >= maxB) { maxB = br; bestA = u }
-                }
-                var bestV: String? = null
-                if (!audioOnly) {
-                    val vArr = obj.optJSONArray("videoStreams") ?: arr
-                    for (i in 0 until vArr.length()) {
-                        val it = vArr.getJSONObject(i)
-                        val mime = it.optString("mimeType", it.optString("type"))
-                        val u = it.optString("url")
-                        val ht = it.optInt("height", 0)
-                        if (mime.contains("video") && u.startsWith("http") && ht in 144..480) { bestV = u; break }
+                    if (!u.startsWith("http")) continue
+                    if (mime.contains("audio/")) {
+                        val br = it.optLong("bitrate", 0L)
+                        if (br >= maxB) { maxB = br; bestA = u }
+                    } else if (!audioOnly && mime.contains("video/mp4") && it.optInt("height", 0) in 144..480) {
+                        bestV = u
                     }
                 }
-                if (bestA.isNotBlank() && isUrlPlayable(bestA)) Pair(bestA, bestV) else Pair("", null)
+                if (bestA.isNotBlank()) Pair(bestA, bestV) else Pair("", null)
             }.getOrDefault(Pair("", null))
             if (res.first.isNotBlank()) return res
         }
-        return Pair("", null)
+        val wvUrl = fetchViaHeadlessWebView(vid)
+        return if (wvUrl.isNotBlank()) Pair(wvUrl, null) else Pair("", null)
+    }
+
+    private fun fetchViaHeadlessWebView(vid: String): String {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var captured = ""
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            runCatching {
+                val wv = android.webkit.WebView(context)
+                wv.settings.javaScriptEnabled = true
+                wv.settings.domStorageEnabled = true
+                wv.settings.mediaPlaybackRequiresUserGesture = false
+                wv.webViewClient = object : android.webkit.WebViewClient() {
+                    override fun shouldInterceptRequest(view: android.webkit.WebView?, request: android.webkit.WebResourceRequest?): android.webkit.WebResourceResponse? {
+                        val u = request?.url?.toString() ?: return null
+                        if (captured.isBlank() && "https://googlevideo.com" in u && ("mime=audio" in u || "itag=18" in u || "itag=140" in u || "itag=251" in u)) {
+                            captured = u.replace(Regex("&range=[^&]+"), "")
+                            android.os.Handler(android.os.Looper.getMainLooper()).post { runCatching { wv.stopLoading(); wv.destroy() } }
+                            latch.countDown()
+                        }
+                        return super.shouldInterceptRequest(view, request)
+                    }
+                }
+                wv.loadUrl("https://youtube.com")
+            }.onFailure { latch.countDown() }
+        }
+        latch.await(11, java.util.concurrent.TimeUnit.SECONDS)
+        return captured
     }
 
     private fun enforceCacheLimit(maxMb: Int) {
