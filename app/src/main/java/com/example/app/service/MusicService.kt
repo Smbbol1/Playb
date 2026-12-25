@@ -141,7 +141,7 @@ class MusicService : MediaSessionService() {
 
         val baseHttp = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
         val baseDs = DefaultDataSource.Factory(this, baseHttp)
-        val smartFactory = ResolvingDataSource.Factory(baseDs) { spec -> val u = spec.uri.toString(); val ua = when { "c=IOS" in u -> "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)"; "c=ANDROID" in u -> "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip"; else -> "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" }; spec.buildUpon().setHttpRequestHeaders(mapOf("User-Agent" to ua, "Referer" to "https://youtube.com")).build() }
+        val smartFactory = ResolvingDataSource.Factory(baseDs) { spec -> val u = spec.uri.toString(); val ua = when { "c=IOS" in u -> "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)"; "c=ANDROID" in u -> "com.google.android.youtube/19.29.37 (Linux; U; Android 14) gzip"; else -> "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" }; val h = mutableMapOf("User-Agent" to ua, "Referer" to "https://youtube.com", "Origin" to "https://youtube.com"); val ck = com.example.app.data.YouTubeAuthHelper.getCookieString(); if (ck.isNotBlank()) h["Cookie"] = ck; spec.buildUpon().setHttpRequestHeaders(h).build() }
         val player = ExoPlayer.Builder(this, renderersFactory).setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(smartFactory))
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttrs, true)

@@ -263,8 +263,8 @@ fun FullPlayerSheet(
                             settings.domStorageEnabled = true
                             android.webkit.CookieManager.getInstance().setAcceptCookie(true)
                             android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                            webViewClient = android.webkit.WebViewClient()
-                            loadUrl("https://google.com")
+                            webViewClient = object : android.webkit.WebViewClient() { override fun onPageFinished(v: android.webkit.WebView?, u: String?) { android.webkit.CookieManager.getInstance().flush(); ytLoggedIn = com.example.app.data.YouTubeAuthHelper.hasSession() } }
+                            loadUrl("https://youtube.com")
                         }
                     }, modifier = Modifier.fillMaxWidth().height(340.dp))
                 }

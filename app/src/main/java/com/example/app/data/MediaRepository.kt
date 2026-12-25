@@ -121,44 +121,8 @@ class MediaRepository(private val context: Context) {
                     isCached = cached
                 )
             }
-        }.getOrElse {
-            LiveAuditLog.log("YT_SEARCH", it.message ?: "Error buscando en YouTube")
-            emptyList()
-        }
-    }
-
-    suspend fun resolvePlayableStream(track: TrackItem, audioOnly: Boolean): Pair<String, String?> = withContext(Dispatchers.IO) {
-        if (!track.isYoutube || "googlevideo.com" in track.uriOrUrl) return@withContext Pair(track.uriOrUrl, null)
-        val safeId = track.uriOrUrl.hashCode().toString()
-        val cachedFile = File(cacheDir, "$safeId.m4a")
-        if (audioOnly && cachedFile.exists() && cachedFile.length() > 1024) {
-            return@withContext Pair(cachedFile.toURI().toString(), null)
-        }
-        var extRef: org.schabi.newpipe.extractor.stream.StreamExtractor? = null
-        runCatching {
-            ensureNewPipe()
-            val ext = ServiceList.YouTube.getStreamExtractor(track.uriOrUrl)
-            extRef = ext
-            ext.fetchPage()
-            val info = StreamInfo.getInfo(ext)
-            val bestAudio = info.audioStreams.filter { !it.content.isNullOrBlank() }.maxByOrNull { it.averageBitrate }?.content
-                ?: info.videoStreams.filter { !it.content.isNullOrBlank() }.minByOrNull { it.height }?.content
-                ?: ""
-            if (bestAudio.isBlank() || !isUrlPlayable(bestAudio)) {
-                val allErrs = info.errors.mapIndexed { idx, e -> "#$idx ${e.javaClass.simpleName}: ${e.message}" }.joinToString(" | ")
-                LiveAuditLog.log("YT_STREAM", "NewPipe sin stream valido, activando respaldo", info.errors.firstOrNull(), mapOf("URL" to track.uriOrUrl, "SubErrors" to allErrs.ifBlank { "HTTP/Vacio" }))
-                val fb = fetchFallbackStreams(track.uriOrUrl, audioOnly)
-                    if (fb.first.isNotBlank()) return@runCatching fb
-            }
-            val bestVideo = if (!audioOnly) {
-                info.videoStreams.filter { !it.content.isNullOrBlank() && it.height <= 480 }.maxByOrNull { it.height }?.content
-            } else null
-            Pair(bestAudio, bestVideo)
-        }.getOrElse {
-            val subErrs = it.cause?.let { c -> "${c.javaClass.simpleName}: ${c.message}" } ?: "Sin sub-errores"
-            LiveAuditLog.log("YT_STREAM", it.message ?: "Error extrayendo flujo", it, mapOf("URL" to track.uriOrUrl, "SubErrors" to subErrs))
-            Pair("", null)
-        }
+        }.getOrElse 
+        fetchFallbackStreams(track.uriOrUrl, audioOnly)
     }
 
     suspend fun cacheYoutubeAudio(track: TrackItem, maxCacheMb: Int = 1024): Boolean = withContext(Dispatchers.IO) {
@@ -187,51 +151,55 @@ class MediaRepository(private val context: Context) {
 
     private fun fetchFallbackStreams(ytUrl: String, audioOnly: Boolean): Pair<String, String?> {
         val vid = Regex("(?:v=|youtu[.]be/|shorts/)([A-Za-z0-9_-]{11})").find(ytUrl)?.groupValues?.getOrNull(1) ?: return Pair("", null)
-        val clients = listOf(
-            Triple("ANDROID_VR", "1.56.21", "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12; Quest 3 Build/SQ3A.220605.009.A1) gzip"),
-            Triple("TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0", "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/5.0 Chrome/85.0.4183.93 TV Safari/537.36"),
-            Triple("IOS", "19.29.1", "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)")
-        )
-        val freshClient = OkHttpClient.Builder().connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS).readTimeout(12, java.util.concurrent.TimeUnit.SECONDS).build()
+        val ck = YouTubeAuthHelper.getCookieString()
+        val auth = YouTubeAuthHelper.getSapisidAuthHeader()
+        val trace = mutableListOf("Auth=${auth != null}")
+        val clients = if (auth != null) listOf(Triple("WEB", "2.20241126.01.00", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"), Triple("MWEB", "2.20241126.01.00", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")) else listOf(Triple("IOS", "19.29.1", "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)"), Triple("ANDROID_VR", "1.56.21", "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12; Quest 3 Build/SQ3A.220605.009.A1) gzip"))
         for ((cName, cVer, ua) in clients) {
             val res = runCatching {
-                val clientObj = org.json.JSONObject().put("clientName", cName).put("clientVersion", cVer).put("hl", "es").put("gl", "US")
-                val rootObj = org.json.JSONObject().put("videoId", vid).put("context", org.json.JSONObject().put("client", clientObj))
-                if (cName.startsWith("TV")) rootObj.put("thirdParty", org.json.JSONObject().put("embedUrl", "https://www.youtube.com/"))
-                val payload = rootObj.toString()
-                val conn = (java.net.URL("https://www.youtube.com" + "/youtubei/v1/player?prettyPrint=false").openConnection() as java.net.HttpURLConnection).apply {
+                val cObj = org.json.JSONObject().put("clientName", cName).put("clientVersion", cVer).put("hl", "es").put("gl", "US")
+                val pay = org.json.JSONObject().put("videoId", vid).put("context", org.json.JSONObject().put("client", cObj)).toString()
+                val conn = (java.net.URL("https://youtube.com").openConnection() as java.net.HttpURLConnection).apply {
                     requestMethod = "POST"; connectTimeout = 10000; readTimeout = 12000; doOutput = true
-                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                    setRequestProperty("User-Agent", ua)
-                    setRequestProperty("X-YouTube-Client-Name", when (cName) { "IOS" -> "5"; "ANDROID_VR" -> "28"; else -> "85" })
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8"); setRequestProperty("User-Agent", ua)
+                    setRequestProperty("X-YouTube-Client-Name", when (cName) { "WEB" -> "1"; "MWEB" -> "2"; "IOS" -> "5"; else -> "28" })
                     setRequestProperty("X-YouTube-Client-Version", cVer)
-            val ck = YouTubeAuthHelper.getCookieString()
-            if (ck.isNotBlank()) setRequestProperty("Cookie", ck)
-            YouTubeAuthHelper.getSapisidAuthHeader()?.let { setRequestProperty("Authorization", it); setRequestProperty("Origin", "https://www.youtube.com") }
+                    if (ck.isNotBlank()) setRequestProperty("Cookie", ck)
+                    if (auth != null) { setRequestProperty("Authorization", auth); setRequestProperty("Origin", "https://youtube.com"); setRequestProperty("X-Goog-AuthUser", "0") }
                 }
-                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                val sd = org.json.JSONObject(body).optJSONObject("streamingData") ?: return@runCatching Pair("", null)
+                conn.outputStream.use { it.write(pay.toByteArray(Charsets.UTF_8)) }
+                val root = org.json.JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                val st = root.optJSONObject("playabilityStatus")?.optString("status") ?: "NO_STATUS"
+                trace.add("$cName:$st")
+                val sd = root.optJSONObject("streamingData") ?: return@runCatching Pair("", null)
                 val af = sd.optJSONArray("adaptiveFormats") ?: sd.optJSONArray("formats") ?: return@runCatching Pair("", null)
                 var bestA = ""; var maxB = 0L; var bestV: String? = null
-                for (i in 0 until af.length()) {
-                    val it = af.getJSONObject(i)
-                    val mime = it.optString("mimeType")
-                    val u = it.optString("url")
+                for (k in 0 until af.length()) {
+                    val it = af.getJSONObject(k); val mime = it.optString("mimeType"); val u = it.optString("url")
                     if (!u.startsWith("http")) continue
-                    if (mime.contains("audio/")) {
-                        val br = it.optLong("bitrate", 0L)
-                        if (br >= maxB) { maxB = br; bestA = u }
-                    } else if (!audioOnly && mime.contains("video/mp4") && it.optInt("height", 0) in 144..480) {
-                        bestV = u
-                    }
+                    if (mime.contains("audio/")) { val br = it.optLong("bitrate", 0L); if (br >= maxB) { maxB = br; bestA = u } }
+                    else if (!audioOnly && mime.contains("video/mp4") && it.optInt("height", 0) in 144..480) { bestV = u }
                 }
                 if (bestA.isNotBlank()) Pair(bestA, bestV) else Pair("", null)
-            }.getOrDefault(Pair("", null))
+            }.getOrElse { trace.add("$cName:ERR_${it.javaClass.simpleName}"); Pair("", null) }
             if (res.first.isNotBlank()) return res
         }
+        for (host in listOf("https://kavin.rocks", "https://tokhmi.xyz", "https://moomoo.me")) {
+            val pRes = runCatching {
+                val txt = java.net.URL("$host/streams/$vid").openConnection().apply { connectTimeout = 8000; readTimeout = 10000; setRequestProperty("User-Agent", "Mozilla/5.0") }.getInputStream().bufferedReader().use { it.readText() }
+                val jObj = org.json.JSONObject(txt); val aArr = jObj.optJSONArray("audioStreams"); var bestA = ""; var maxB = 0
+                if (aArr != null) for (k in 0 until aArr.length()) { val o = aArr.getJSONObject(k); val u = o.optString("url"); val b = o.optInt("bitrate", 0); if (u.startsWith("http") && b >= maxB) { maxB = b; bestA = u } }
+                var bestV: String? = null; val vArr = jObj.optJSONArray("videoStreams")
+                if (!audioOnly && vArr != null) for (k in 0 until vArr.length()) { val o = vArr.getJSONObject(k); val u = o.optString("url"); if (u.startsWith("http") && o.optString("format").contains("MPEG_4")) { bestV = u; break } }
+                if (bestA.isNotBlank()) Pair(bestA, bestV) else { trace.add("Piped:0"); Pair("", null) }
+            }.getOrElse { trace.add("Piped:${it.javaClass.simpleName}"); Pair("", null) }
+            if (pRes.first.isNotBlank()) return pRes
+        }
         val wvUrl = fetchViaHeadlessWebView(vid)
-        return if (wvUrl.isNotBlank()) Pair(wvUrl, null) else Pair("", null)
+        if (wvUrl.isNotBlank()) return Pair(wvUrl, null)
+        trace.add("WV:empty")
+        LiveAuditLog.log("VPN_DIAG", "Fallo total de extraccion en red/VPN", mapOf("VideoID" to vid, "Traza" to trace.joinToString(" -> ")))
+        return Pair("", null)
     }
 
     private fun fetchViaHeadlessWebView(vid: String): String {
