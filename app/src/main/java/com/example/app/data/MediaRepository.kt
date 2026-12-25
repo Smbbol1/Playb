@@ -198,7 +198,7 @@ class MediaRepository(private val context: Context) {
                 val payload = org.json.JSONObject().put("videoId", vid).put("context", org.json.JSONObject().put("client", clientObj)).toString()
                 val req = Request.Builder()
                     .url("https://youtube.com"+"/youtubei/v1/player?prettyPrint=false")
-                    .post(okhttp3.RequestBody.create(okhttp3.MediaType.parse("application/json; charset=utf-8"), payload))
+                    .post(okhttp3.RequestBody.Companion.run { payload.toRequestBody(okhttp3.MediaType.Companion.run { "application/json; charset=utf-8".toMediaType() }) })
                     .header("User-Agent", ua)
                     .header("X-YouTube-Client-Name", if (cName == "IOS") "5" else "28")
                     .header("X-YouTube-Client-Version", cVer)
