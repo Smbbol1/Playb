@@ -232,7 +232,7 @@ class MediaRepository(private val context: Context) {
         val wvUrl = fetchViaHeadlessWebView(vid)
         if (wvUrl.isNotBlank()) return Pair(wvUrl, null)
         trace.add("WV:empty")
-        LiveAuditLog.log("VPN_DIAG", "Fallo total de extraccion en red/VPN", mapOf("VideoID" to vid, "Traza" to trace.joinToString(" -> ")))
+        LiveAuditLog.log("VPN_DIAG", "Fallo total de extraccion en red/VPN", null, mapOf("VideoID" to vid, "Traza" to trace.joinToString(" -> ")))
         return Pair("", null)
     }
 
