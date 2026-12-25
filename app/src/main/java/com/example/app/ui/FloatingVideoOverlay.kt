@@ -10,6 +10,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
+import android.view.TextureView
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -17,8 +18,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import com.example.app.MainActivity
 import com.example.app.service.MusicService
 
@@ -26,12 +25,13 @@ import com.example.app.service.MusicService
 object FloatingVideoOverlay {
     private var wm: WindowManager? = null
     private var root: FrameLayout? = null
-    private var pv: PlayerView? = null
+    private var tv: TextureView? = null
 
     fun show(ctx: Context) {
         val app = ctx.applicationContext
         val p = MusicService.playerInstance ?: return
         hide()
+        MusicService.setAudioOnlyMode(false)
         val m = app.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         wm = m
         fun dp(v: Int): Int = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), app.resources.displayMetrics).toInt()
@@ -39,18 +39,16 @@ object FloatingVideoOverlay {
         var wDp = 170
         fun hPx(): Int = (dp(wDp) / ratio).toInt().coerceAtLeast(dp(34))
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
-        val lp = WindowManager.LayoutParams(dp(wDp), hPx(), type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply {
+        val lp = WindowManager.LayoutParams(dp(wDp), hPx(), type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START; x = dp(16); y = dp(80)
         }
         val box = FrameLayout(app).apply {
             background = GradientDrawable().apply { setColor(Color.BLACK); cornerRadius = dp(10).toFloat(); setStroke(dp(1), 0xFF1DB954.toInt()) }
-            clipToOutline = true
+            clipToOutline = true; keepScreenOn = true
         }
-        val playerView = PlayerView(app).apply {
-            player = p; useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-        }
-        pv = playerView
-        box.addView(playerView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        val texView = TextureView(app)
+        tv = texView
+        box.addView(texView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         val bar = LinearLayout(app).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setBackgroundColor(0x99000000.toInt())
         }
@@ -84,10 +82,15 @@ object FloatingVideoOverlay {
             }
         }
         root = box; m.addView(box, lp)
+        texView.postDelayed({ runCatching { p.clearVideoSurface(); p.setVideoTextureView(texView); p.play() } }, 180)
     }
 
     fun hide() {
-        runCatching { pv?.player = null; root?.let { wm?.removeView(it) } }
-        pv = null; root = null; wm = null
+        runCatching {
+            val p = MusicService.playerInstance
+            tv?.let { p?.clearVideoTextureView(it) }
+            root?.let { wm?.removeView(it) }
+        }
+        tv = null; root = null; wm = null
     }
 }
