@@ -199,14 +199,15 @@ class MediaRepository(private val context: Context) {
                 val rootObj = org.json.JSONObject().put("videoId", vid).put("context", org.json.JSONObject().put("client", clientObj))
                 if (cName.startsWith("TV")) rootObj.put("thirdParty", org.json.JSONObject().put("embedUrl", "https://www.youtube.com/"))
                 val payload = rootObj.toString()
-                val req = Request.Builder()
-                    .url("https://www.youtube.com" + "/youtubei/v1/player?prettyPrint=false")
-                    .post(okhttp3.RequestBody.Companion.create(payload, okhttp3.MediaType.Companion.get("application/json; charset=utf-8")))
-                    .header("User-Agent", ua)
-                    .header("X-YouTube-Client-Name", when (cName) { "IOS" -> "5"; "ANDROID_VR" -> "28"; else -> "85" })
-                    .header("X-YouTube-Client-Version", cVer)
-                    .build()
-                val body = freshClient.newCall(req).execute().use { it.body?.string() ?: "" }
+                val conn = (java.net.URL("https://www.youtube.com" + "/youtubei/v1/player?prettyPrint=false").openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 10000; readTimeout = 12000; doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    setRequestProperty("User-Agent", ua)
+                    setRequestProperty("X-YouTube-Client-Name", when (cName) { "IOS" -> "5"; "ANDROID_VR" -> "28"; else -> "85" })
+                    setRequestProperty("X-YouTube-Client-Version", cVer)
+                }
+                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
                 val sd = org.json.JSONObject(body).optJSONObject("streamingData") ?: return@runCatching Pair("", null)
                 val af = sd.optJSONArray("adaptiveFormats") ?: sd.optJSONArray("formats") ?: return@runCatching Pair("", null)
                 var bestA = ""; var maxB = 0L; var bestV: String? = null
