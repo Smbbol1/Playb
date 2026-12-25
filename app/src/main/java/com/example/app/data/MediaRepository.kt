@@ -121,8 +121,42 @@ class MediaRepository(private val context: Context) {
                     isCached = cached
                 )
             }
-        }.getOrElse 
-        fetchFallbackStreams(track.uriOrUrl, audioOnly)
+        }.getOrElse {
+            LiveAuditLog.log("YT_SEARCH", it.message ?: "Error buscando en YouTube")
+            emptyList()
+        }
+    }
+
+    suspend fun resolvePlayableStream(track: TrackItem, audioOnly: Boolean): Pair<String, String?> = withContext(Dispatchers.IO) {
+        if (!track.isYoutube || "googlevideo.com" in track.uriOrUrl) return@withContext Pair(track.uriOrUrl, null)
+        val safeId = track.uriOrUrl.hashCode().toString()
+        val cachedFile = File(cacheDir, "$safeId.m4a")
+        if (audioOnly && cachedFile.exists() && cachedFile.length() > 1024) {
+            return@withContext Pair(cachedFile.toURI().toString(), null)
+        }
+        var extRef: org.schabi.newpipe.extractor.stream.StreamExtractor? = null
+        runCatching {
+            ensureNewPipe()
+            val ext = ServiceList.YouTube.getStreamExtractor(track.uriOrUrl)
+            extRef = ext
+            ext.fetchPage()
+            val info = StreamInfo.getInfo(ext)
+            val bestAudio = info.audioStreams.filter { !it.content.isNullOrBlank() }.maxByOrNull { it.averageBitrate }?.content
+                ?: info.videoStreams.filter { !it.content.isNullOrBlank() }.minByOrNull { it.height }?.content
+                ?: ""
+            if (bestAudio.isBlank() || !isUrlPlayable(bestAudio)) {
+                val allErrs = info.errors.mapIndexed { idx, e -> "#$idx ${e.javaClass.simpleName}: ${e.message}" }.joinToString(" | ")
+                LiveAuditLog.log("YT_STREAM", "NewPipe sin stream valido, activando respaldo", info.errors.firstOrNull(), mapOf("URL" to track.uriOrUrl, "SubErrors" to allErrs.ifBlank { "HTTP/Vacio" }))
+                val fb = fetchFallbackStreams(track.uriOrUrl, audioOnly)
+                    if (fb.first.isNotBlank()) return@runCatching fb
+            }
+            val bestVideo = if (!audioOnly) {
+                info.videoStreams.filter { !it.content.isNullOrBlank() && it.height <= 480 }.maxByOrNull { it.height }?.content
+            } else null
+            Pair(bestAudio, bestVideo)
+        }.getOrElse {
+            fetchFallbackStreams(track.uriOrUrl, audioOnly)
+        }
     }
 
     suspend fun cacheYoutubeAudio(track: TrackItem, maxCacheMb: Int = 1024): Boolean = withContext(Dispatchers.IO) {
@@ -159,7 +193,7 @@ class MediaRepository(private val context: Context) {
             val res = runCatching {
                 val cObj = org.json.JSONObject().put("clientName", cName).put("clientVersion", cVer).put("hl", "es").put("gl", "US")
                 val pay = org.json.JSONObject().put("videoId", vid).put("context", org.json.JSONObject().put("client", cObj)).toString()
-                val conn = (java.net.URL("https://youtube.com").openConnection() as java.net.HttpURLConnection).apply {
+                val conn = (java.net.URL("https://youtube.com" + "/youtubei/v1/player?prettyPrint=false").openConnection() as java.net.HttpURLConnection).apply {
                     requestMethod = "POST"; connectTimeout = 10000; readTimeout = 12000; doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=utf-8"); setRequestProperty("User-Agent", ua)
                     setRequestProperty("X-YouTube-Client-Name", when (cName) { "WEB" -> "1"; "MWEB" -> "2"; "IOS" -> "5"; else -> "28" })
@@ -184,7 +218,7 @@ class MediaRepository(private val context: Context) {
             }.getOrElse { trace.add("$cName:ERR_${it.javaClass.simpleName}"); Pair("", null) }
             if (res.first.isNotBlank()) return res
         }
-        for (host in listOf("https://kavin.rocks", "https://tokhmi.xyz", "https://moomoo.me")) {
+        for (host in listOf("https://pipedapi.kavin.rocks", "https://pipedapi.tokhmi.xyz", "https://pipedapi.moomoo.me")) {
             val pRes = runCatching {
                 val txt = java.net.URL("$host/streams/$vid").openConnection().apply { connectTimeout = 8000; readTimeout = 10000; setRequestProperty("User-Agent", "Mozilla/5.0") }.getInputStream().bufferedReader().use { it.readText() }
                 val jObj = org.json.JSONObject(txt); val aArr = jObj.optJSONArray("audioStreams"); var bestA = ""; var maxB = 0
