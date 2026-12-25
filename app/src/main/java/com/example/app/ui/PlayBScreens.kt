@@ -161,6 +161,8 @@ fun FullPlayerSheet(
     var showVideoControls by remember { mutableStateOf(false) }
     val isVideoMode = track?.isVideo == true
     val showOverlay = !isPipMode && (!isVideoMode || showVideoControls)
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(isVideoMode, showVideoControls, isPipMode) { val w = (view.context as? android.app.Activity)?.window; val c = w?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }; if (isVideoMode && !showVideoControls && !isPipMode) c?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars()) else c?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()); onDispose { c?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) } }
 
     LaunchedEffect(player, isPlaying) {
         while (true) {
@@ -174,8 +176,8 @@ fun FullPlayerSheet(
     Box(modifier = Modifier.fillMaxSize().background(AmoledBlack).clickable { if (isVideoMode && !isPipMode) showVideoControls = !showVideoControls }) {
         if (isVideoMode && player != null) {
             AndroidView(
-                factory = { ctx -> PlayerView(ctx).apply { this.player = player; useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM } },
-                update = { pv -> pv.player = player; pv.resizeMode = if (isPipMode) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM },
+                factory = { ctx -> PlayerView(ctx).apply { this.player = player; useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT } },
+                update = { pv -> pv.player = player; pv.resizeMode = if (isPipMode) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_FIT },
                 modifier = Modifier.fillMaxSize()
             )
         }
