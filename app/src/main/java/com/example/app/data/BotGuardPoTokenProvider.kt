@@ -8,9 +8,6 @@ import java.util.concurrent.*
 class BotGuardPoTokenProvider(private val context: Context) : PoTokenProvider {
     companion object { @Volatile private var cached: PoTokenResult? = null; @Volatile private var cachedAt = 0L }
     override fun getWebClientPoToken(v: String) = resolvePoToken(v)
-    override fun getWebEmbedClientPoToken(v: String) = resolvePoToken(v)
-    override fun getAndroidClientPoToken(v: String): PoTokenResult? = null
-    override fun getIosClientPoToken(v: String): PoTokenResult? = null
     private fun resolvePoToken(videoId: String): PoTokenResult? {
         val now = System.currentTimeMillis(); cached?.let { if (now - cachedAt < 1800000L) return it }
         val latch = CountDownLatch(1); var pot = ""; var vData = ""
