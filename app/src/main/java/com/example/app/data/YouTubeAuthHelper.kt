@@ -25,4 +25,13 @@ object YouTubeAuthHelper {
         val hash = MessageDigest.getInstance("SHA-1").digest(raw.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
         return "SAPISIDHASH ${ts}_${hash}"
     }
+
+
+ fun primeConsentCookies() {
+ runCatching {
+ val cm = CookieManager.getInstance()
+ cm.setCookie(YT_URL, "SOCS=CAI; path=/; domain=.youtube.com")
+ cm.setCookie(YT_URL, "CONSENT=YES+cb.20210328-17-p0.en+FX+144")
+ }
+ }
 }

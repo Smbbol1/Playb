@@ -31,7 +31,9 @@ class OkHttpDownloader : Downloader() {
         if (!hasUa) {
             builder.header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
         }
-        request.headers().forEach { (k, vals) ->
+        val hasLang = request.headers().keys.any { it.equals("Accept-Language", true) }
+    if (!hasLang) builder.header("Accept-Language", "es-ES,es;q=0.9,en;q=0.8")
+    request.headers().forEach { (k, vals) ->
             vals.forEach { v -> builder.addHeader(k, v) }
         }
 
@@ -42,7 +44,13 @@ class OkHttpDownloader : Downloader() {
             else -> builder.get()
         }
 
-        val resp = client.newCall(builder.build()).execute()
+        val req0 = builder.build()
+    var resp = client.newCall(req0).execute()
+    if (resp.code == 403 || resp.code == 429) {
+      resp.close()
+      try { Thread.sleep(800L) } catch (_: Exception) {}
+      resp = client.newCall(req0).execute()
+    }
         val respBody = resp.body?.string() ?: ""
         return NpResponse(resp.code, resp.message, resp.headers.toMultimap(), respBody, resp.request.url.toString())
     }

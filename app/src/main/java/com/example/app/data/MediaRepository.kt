@@ -195,10 +195,14 @@ class MediaRepository(private val context: Context) {
                 val cObj = org.json.JSONObject().put("clientName", cName).put("clientVersion", cVer).put("hl", "es").put("gl", "US")
                 val ctx = org.json.JSONObject().put("client", cObj)
                 if (cName == "TVHTML5_SIMPLY_EMBEDDED_PLAYER") ctx.put("thirdParty", org.json.JSONObject().put("embedUrl", "https://youtube.com"))
-                val pay = org.json.JSONObject().put("videoId", vid).put("context", ctx).toString()
+                      val visitor = BotGuardPoTokenProvider.lastVisitorData
+      if (!visitor.isNullOrBlank()) cObj.put("visitorData", visitor)
+      val pay = org.json.JSONObject().put("videoId", vid).put("context", ctx).put("playbackContext", org.json.JSONObject().put("contentPlayContext", org.json.JSONObject().put("html5Preference", "HTML5_PREF_WANTS"))).toString()
                 val conn = (java.net.URL("https://youtube.com" + "/youtubei/v1/player?prettyPrint=false").openConnection() as java.net.HttpURLConnection).apply {
                     requestMethod = "POST"; connectTimeout = 10000; readTimeout = 12000; doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=utf-8"); setRequestProperty("User-Agent", ua)
+        setRequestProperty("Accept-Language", "es-ES,es;q=0.9,en;q=0.8")
+        setRequestProperty("Accept", "application/json")
                     setRequestProperty("X-YouTube-Client-Name", when (cName) { "WEB" -> "1"; "MWEB" -> "2"; "TVHTML5_SIMPLY_EMBEDDED_PLAYER" -> "85"; else -> "28" })
                     setRequestProperty("X-YouTube-Client-Version", cVer)
                     if (ck.isNotBlank()) setRequestProperty("Cookie", ck)
@@ -207,7 +211,7 @@ class MediaRepository(private val context: Context) {
                 conn.outputStream.use { it.write(pay.toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
                 val rawTxt = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
-                if (code !in 200..299) { trace.add("$cName:HTTP_$code"); return@runCatching Pair("", null) }
+                if (code !in 200..299) { trace.add("$cName:HTTP_$code"); if (code == 400 || code == 403 || code == 429) Thread.sleep(700L); return@runCatching Pair("", null) }
                 val root = org.json.JSONObject(rawTxt)
                 val st = root.optJSONObject("playabilityStatus")?.optString("status") ?: "NO_STATUS"
                 trace.add("$cName:$st")
