@@ -188,21 +188,26 @@ class MediaRepository(private val context: Context) {
         val ck = YouTubeAuthHelper.getCookieString()
         val auth = YouTubeAuthHelper.getSapisidAuthHeader()
         val trace = mutableListOf("Auth=${auth != null}")
-        val clients = if (auth != null) listOf(Triple("WEB", "2.20241126.01.00", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"), Triple("MWEB", "2.20241126.01.00", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")) else listOf(Triple("IOS", "19.29.1", "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)"), Triple("ANDROID_VR", "1.56.21", "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12; Quest 3 Build/SQ3A.220605.009.A1) gzip"))
+        val clients = if (auth != null) listOf(Triple("WEB", "2.20241126.01.00", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"), Triple("MWEB", "2.20241126.01.00", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")) else listOf(Triple("TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0", "Mozilla/5.0 (SMART-TV; Linux; Tizen 5.0) AppleWebKit/537.36 Chrome/85.0.4183.93 TV Safari/537.36"), Triple("MWEB", "2.20241126.01.00", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36"))
         for ((cName, cVer, ua) in clients) {
             val res = runCatching {
                 val cObj = org.json.JSONObject().put("clientName", cName).put("clientVersion", cVer).put("hl", "es").put("gl", "US")
-                val pay = org.json.JSONObject().put("videoId", vid).put("context", org.json.JSONObject().put("client", cObj)).toString()
+                val ctx = org.json.JSONObject().put("client", cObj)
+                if (cName == "TVHTML5_SIMPLY_EMBEDDED_PLAYER") ctx.put("thirdParty", org.json.JSONObject().put("embedUrl", "https://youtube.com"))
+                val pay = org.json.JSONObject().put("videoId", vid).put("context", ctx).toString()
                 val conn = (java.net.URL("https://youtube.com" + "/youtubei/v1/player?prettyPrint=false").openConnection() as java.net.HttpURLConnection).apply {
                     requestMethod = "POST"; connectTimeout = 10000; readTimeout = 12000; doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=utf-8"); setRequestProperty("User-Agent", ua)
-                    setRequestProperty("X-YouTube-Client-Name", when (cName) { "WEB" -> "1"; "MWEB" -> "2"; "IOS" -> "5"; else -> "28" })
+                    setRequestProperty("X-YouTube-Client-Name", when (cName) { "WEB" -> "1"; "MWEB" -> "2"; "TVHTML5_SIMPLY_EMBEDDED_PLAYER" -> "85"; else -> "28" })
                     setRequestProperty("X-YouTube-Client-Version", cVer)
                     if (ck.isNotBlank()) setRequestProperty("Cookie", ck)
                     if (auth != null) { setRequestProperty("Authorization", auth); setRequestProperty("Origin", "https://youtube.com"); setRequestProperty("X-Goog-AuthUser", "0") }
                 }
                 conn.outputStream.use { it.write(pay.toByteArray(Charsets.UTF_8)) }
-                val root = org.json.JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                val code = conn.responseCode
+                val rawTxt = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+                if (code !in 200..299) { trace.add("$cName:HTTP_$code"); return@runCatching Pair("", null) }
+                val root = org.json.JSONObject(rawTxt)
                 val st = root.optJSONObject("playabilityStatus")?.optString("status") ?: "NO_STATUS"
                 trace.add("$cName:$st")
                 val sd = root.optJSONObject("streamingData") ?: return@runCatching Pair("", null)
@@ -218,15 +223,18 @@ class MediaRepository(private val context: Context) {
             }.getOrElse { trace.add("$cName:ERR_${it.javaClass.simpleName}"); Pair("", null) }
             if (res.first.isNotBlank()) return res
         }
-        for (host in listOf("https://pipedapi.kavin.rocks", "https://pipedapi.tokhmi.xyz", "https://pipedapi.moomoo.me")) {
+        for (host in listOf("https://nadeko.net", "https://nerdvpn.de", "https://f5.si")) {
             val pRes = runCatching {
-                val txt = java.net.URL("$host/streams/$vid").openConnection().apply { connectTimeout = 8000; readTimeout = 10000; setRequestProperty("User-Agent", "Mozilla/5.0") }.getInputStream().bufferedReader().use { it.readText() }
-                val jObj = org.json.JSONObject(txt); val aArr = jObj.optJSONArray("audioStreams"); var bestA = ""; var maxB = 0
-                if (aArr != null) for (k in 0 until aArr.length()) { val o = aArr.getJSONObject(k); val u = o.optString("url"); val b = o.optInt("bitrate", 0); if (u.startsWith("http") && b >= maxB) { maxB = b; bestA = u } }
-                var bestV: String? = null; val vArr = jObj.optJSONArray("videoStreams")
-                if (!audioOnly && vArr != null) for (k in 0 until vArr.length()) { val o = vArr.getJSONObject(k); val u = o.optString("url"); if (u.startsWith("http") && o.optString("format").contains("MPEG_4")) { bestV = u; break } }
-                if (bestA.isNotBlank()) Pair(bestA, bestV) else { trace.add("Piped:0"); Pair("", null) }
-            }.getOrElse { trace.add("Piped:${it.javaClass.simpleName}"); Pair("", null) }
+                val txt = java.net.URL("$host/api/v1/videos/$vid").openConnection().apply { connectTimeout = 8000; readTimeout = 10000; setRequestProperty("User-Agent", "Mozilla/5.0") }.getInputStream().bufferedReader().use { it.readText() }
+                val jObj = org.json.JSONObject(txt); val aArr = jObj.optJSONArray("adaptiveFormats"); var bestA = ""; var maxB = 0L; var bestV: String? = null
+                if (aArr != null) for (k in 0 until aArr.length()) {
+                    val o = aArr.getJSONObject(k); val u = o.optString("url"); val tp = o.optString("type")
+                    if (!u.startsWith("http")) continue
+                    if (tp.contains("audio/")) { val b = o.optString("bitrate").toLongOrNull() ?: 0L; if (b >= maxB) { maxB = b; bestA = u } }
+                    else if (!audioOnly && tp.contains("video/mp4") && o.optString("resolution").contains("360p")) { bestV = u }
+                }
+                if (bestA.isNotBlank()) Pair(bestA, bestV) else { trace.add("Inv:0"); Pair("", null) }
+            }.getOrElse { trace.add("Inv:${it.javaClass.simpleName}"); Pair("", null) }
             if (pRes.first.isNotBlank()) return pRes
         }
         val wvUrl = fetchViaHeadlessWebView(vid)
@@ -259,7 +267,7 @@ class MediaRepository(private val context: Context) {
                         return super.shouldInterceptRequest(view, request)
                     }
                 }
-                wv.loadUrl("https://youtube.com" + "/watch?v=" + vid)
+                wv.loadUrl("https://youtube.com" + "/embed/" + vid + "?autoplay=1&playsinline=1")
             }.onFailure { latch.countDown() }
         }
         latch.await(12, java.util.concurrent.TimeUnit.SECONDS)
