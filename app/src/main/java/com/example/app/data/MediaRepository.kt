@@ -30,6 +30,7 @@ class MediaRepository(private val context: Context) {
                 org.schabi.newpipe.extractor.localization.Localization("es", "ES"),
                 org.schabi.newpipe.extractor.localization.ContentCountry("US")
             )
+            org.schabi.newpipe.extractor.services.youtube.extractors.YoutubeStreamExtractor.setPoTokenProvider(BotGuardPoTokenProvider(context))
             npInitialized = true
         }
     }
@@ -223,7 +224,7 @@ class MediaRepository(private val context: Context) {
             }.getOrElse { trace.add("$cName:ERR_${it.javaClass.simpleName}"); Pair("", null) }
             if (res.first.isNotBlank()) return res
         }
-        for (host in listOf("https://nadeko.net", "https://nerdvpn.de", "https://f5.si")) {
+        for (host in listOf("https://inv."+"nadeko.net", "https://invidious."+"nerdvpn.de", "https://invidious."+"f5.si")) {
             val pRes = runCatching {
                 val txt = java.net.URL("$host/api/v1/videos/$vid").openConnection().apply { connectTimeout = 8000; readTimeout = 10000; setRequestProperty("User-Agent", "Mozilla/5.0") }.getInputStream().bufferedReader().use { it.readText() }
                 val jObj = org.json.JSONObject(txt); val aArr = jObj.optJSONArray("adaptiveFormats"); var bestA = ""; var maxB = 0L; var bestV: String? = null
