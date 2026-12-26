@@ -23,7 +23,7 @@ class BotGuardPoTokenProvider(private val context: Context) : PoTokenProvider {
                         return super.shouldInterceptRequest(v, req)
                     }
                 }
-                wv.loadUrl("https://youtube.com" + videoId + "?autoplay=1&playsinline=1")
+                wv.loadUrl("https://youtube.com" + "/embed/" + videoId + "?autoplay=1&playsinline=1")
             }.onFailure { latch.countDown() }
         }
         latch.await(10, TimeUnit.SECONDS)
